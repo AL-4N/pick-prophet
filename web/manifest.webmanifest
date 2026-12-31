@@ -1,0 +1,13 @@
+{
+  "name": "Pick Prophet",
+  "short_name": "Pick Prophet",
+  "description": "Enter the map, bans and picks. Get the best brawler to pick next, and why.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#131b3a",
+  "theme_color": "#1f5bff",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

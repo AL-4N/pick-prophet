@@ -7,7 +7,7 @@
     "draft": "node src/cli.mjs",
     "test": "node --test",
     "build": "node scripts/site.mjs",
-    "refresh": "node scripts/fetch.mjs --force && node scripts/build.mjs && node scripts/evaluate.mjs",
+    "refresh": "node scripts/fetch.mjs --force && node scripts/build.mjs && node scripts/evaluate.mjs && node scripts/images.mjs",
     "check": "node scripts/evaluate.mjs"
   },
   "engines": {

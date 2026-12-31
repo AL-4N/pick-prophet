@@ -4,7 +4,9 @@ It sees the right pick before you do.
 
 Enter the map, bans and picks from a Brawl Stars Ranked draft. It shows the best brawler to pick next and why.
 
-It's a static website: no server, no accounts, nothing to install. Your draft and brawler list stay in your own browser.
+It also shows their best picks on their turn, who each brawler beats and loses to, and who wins most on each map. You can mark drafts won or lost, share a draft as a link, undo with Cmd+Z or Ctrl+Z, and add the site to your phone's home screen.
+
+It's a static website: no server, no accounts, nothing to install. Your draft, history and brawler list stay in your own browser. A shared link holds only the map, bans and picks.
 
 ## Put it online with Cloudflare
 
@@ -40,7 +42,9 @@ After a balance patch or a new season:
 
     npm run refresh
 
-This takes about 10 minutes because it loads one page every 3 seconds to go easy on BrawlZone. Commit the changed files in `data/` and push. It prints a note if there's a new brawler or map to rate in `data/traits.tsv` or `data/maps.tsv`.
+This takes about 10 minutes because it loads one page every 3 seconds to go easy on BrawlZone. It also gets pictures for anything new. Commit the changed files in `data/` and `web/img/` and push. It prints a note if there's a new brawler or map to rate in `data/traits.tsv` or `data/maps.tsv`, or a picture it couldn't find.
+
+To get only missing pictures, run `node scripts/images.mjs`.
 
 ## How a score is built
 
@@ -57,11 +61,14 @@ How much each part counts is a judgment call. It hasn't been tested on full real
 
 - `src/engine.mjs`: the scoring
 - `web/`: the website
-- `scripts/`: downloading stats, building data, building the site
+- `web/img/`: brawler and map pictures
+- `scripts/`: downloading stats and pictures, building data, building the site
 - `data/traits.tsv` and `data/maps.tsv`: hand-made ratings, fine to edit
 
 ## Credits
 
 Stats come from [BrawlZone](https://brawlzone.net), which samples Ranked battles through the official Brawl Stars API. They belong to BrawlZone, so ask them before using this for anything bigger than a personal tool.
+
+Brawler and map pictures are Supercell's, downloaded unmodified through [Brawlify](https://brawlapi.com). Supercell's policy allows them in free fan content only, so don't charge for this site.
 
 This material is unofficial and is not endorsed by Supercell. For more information see [Supercell's Fan Content Policy](https://www.supercell.com/fan-content-policy).

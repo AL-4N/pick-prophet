@@ -1,0 +1,47 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { stats, brawlers } from '../src/data.mjs';
+import { ORDER } from '../src/engine.mjs';
+import { toHash, fromHash } from '../web/share.mjs';
+import { upsert, setResult, record, clean, KEEP } from '../web/history.mjs';
+
+const known = { maps: Object.keys(stats.maps), brawlers };
+const img = (p) => new URL(`../web/img/${p}.png`, import.meta.url);
+
+test('every brawler and ranked map has a real picture', () => {
+  for (const p of [...brawlers.map((b) => `brawlers/${b}`), ...known.maps.map((m) => `maps/${m}`)]) {
+    assert.ok(existsSync(img(p)), `missing ${p}`);
+    assert.equal(readFileSync(img(p)).subarray(1, 4).toString(), 'PNG', p);
+    assert.ok(statSync(img(p)).size < 100_000, `${p} is too big`);
+  }
+});
+test('a draft survives being shared at every stage', () => {
+  const pool = ['bo', 'colt', 'larry-lawrie', '8-bit', 'nori', 'mr-p'];
+  for (const side of ['first', 'second']) for (let n = 0; n <= 6; n++) {
+    const d = { map: 'safe-zone', side, bans: ['edgar', 'r-t'], allies: [], enemies: [] };
+    for (let i = 0; i < n; i++) ((ORDER[i] === 'F') === (side === 'first') ? d.allies : d.enemies).push(pool[i]);
+    const back = fromHash(toHash(d), known);
+    for (const k of Object.keys(d)) assert.deepEqual(back[k], d[k]);
+  }
+});
+test('broken links are refused', () => {
+  for (const bad of ['', '#', '#m=nope&s=first', '#m=safe-zone', '#m=safe-zone&s=toString', '#m=safe-zone&s=first&u=notabrawler', '#m=safe-zone&s=first&b=bo&u=bo',
+    '#m=safe-zone&s=first&t=bo', '#m=safe-zone&s=first&u=bo,colt', '#m=safe-zone&s=first&b=bo,colt,nori,emz,bibi,ash,bea', '#m=safe-zone&s=first&u=<img>'])
+    assert.equal(fromHash(bad, known), null, bad);
+});
+test('history keeps one entry per draft and counts results', () => {
+  const e = (id, edge, at = 1) => ({ id, at, map: 'safe-zone', side: 'first', allies: ['bo', 'emz', 'nori'], enemies: ['colt', 'ash', 'bea'], edge });
+  let list = [];
+  for (const [id, edge, res] of [['a', 5, 'won'], ['b', 8, 'lost'], ['c', -6, 'won'], ['d', 1, 'won'], ['e', 9, null]]) { list = upsert(list, e(id, edge)); if (res) list = setResult(list, id, res); }
+  list = upsert(list, e('a', 5));
+  assert.equal(list.length, 5);
+  assert.equal(list.find((x) => x.id === 'a').result, 'won');
+  const r = record(list);
+  assert.deepEqual([r.all.won, r.all.lost, r.ahead.won, r.ahead.lost, r.behind.won, r.behind.lost], [3, 1, 1, 1, 1, 0]);
+  assert.equal(setResult(list, 'a', 'won').find((x) => x.id === 'a').result, null);
+  for (let i = 0; i < 150; i++) list = upsert(list, e(`x${i}`, 0, i + 2));
+  assert.equal(list.length, KEEP);
+  assert.deepEqual(clean([null, 7, { id: 'z' }, e('q', 2), { ...e('ok', 2), result: 'won' }], known).map((x) => x.id), ['ok']);
+  assert.deepEqual(clean('junk', known), []);
+});

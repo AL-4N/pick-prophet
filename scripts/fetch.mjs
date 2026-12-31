@@ -1,4 +1,4 @@
-// Politely caches the public BrawlZone pages the drafter is built from.
+// Politely caches the public BrawlZone pages Pick Prophet is built from.
 // One request at a time, 3 s apart. Cached pages are skipped unless --force.
 import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
 import { MODES, RANKS } from './pages.mjs';

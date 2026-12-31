@@ -69,7 +69,7 @@ if (opt('map')) {
   const rl = createInterface({ input: process.stdin });
   const lines = rl[Symbol.asyncIterator]();
   const input = async (q) => { process.stdout.write(`\n${q} `); const l = await lines.next(); if (l.done) process.exit(0); return l.value.trim(); };
-  console.log(bold('Brawl drafter') + `  (stats from ${stats.built}). Type a few letters of each name. "undo" goes back, "quit" exits.`);
+  console.log(bold('Pick Prophet') + `  (stats from ${stats.built}). Type a few letters of each name. "undo" goes back, "quit" exits.`);
   while (!state.map) { const a = await input('Map?'); if (a === 'quit') process.exit(0); const r = findMap(a); r.slug ? state.map = r.slug : console.log(ask(r, a)); }
   console.log(`${pretty(state.map)} (${pretty(stats.maps[state.map].mode)})`);
   state.side = /^(s|2|n)/i.test(await input('Do you pick first or second? (f/s)')) ? 'second' : 'first';

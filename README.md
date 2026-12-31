@@ -1,4 +1,6 @@
-# Brawl drafter
+# Pick Prophet
+
+It sees the right pick before you do.
 
 Enter the map, bans and picks from a Brawl Stars Ranked draft. It shows the best brawler to pick next and why.
 
@@ -12,7 +14,7 @@ It's a static website: no server, no accounts, nothing to install. Your draft an
 
    | Setting | Value |
    |---|---|
-   | Project name | `brawl-drafter` (must match `name` in `wrangler.jsonc`) |
+   | Project name | `pick-prophet` (must match `name` in `wrangler.jsonc`) |
    | Build command | `npm test && npm run build` |
    | Deploy command | `npx wrangler deploy` (the default) |
 

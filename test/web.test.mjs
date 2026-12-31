@@ -4,6 +4,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { stats, brawlers } from '../src/data.mjs';
 import { ORDER } from '../src/engine.mjs';
 import { toHash, fromHash } from '../web/share.mjs';
+import { cleanAccount, cleanBattles } from '../src/account.mjs';
+import { pack, unpack, join } from '../web/backup.mjs';
 import { upsert, setResult, record, clean, KEEP } from '../web/history.mjs';
 
 const known = { maps: Object.keys(stats.maps), brawlers };
@@ -44,4 +46,13 @@ test('history keeps one entry per draft and counts results', () => {
   assert.equal(list.length, KEEP);
   assert.deepEqual(clean([null, 7, { id: 'z' }, e('q', 2), { ...e('ok', 2), result: 'won' }], known).map((x) => x.id), ['ok']);
   assert.deepEqual(clean('junk', known), []);
+});
+test('a backup comes back the same, and junk files are refused', () => {
+  const k = { ...known, ranks: Object.keys(stats.ranks) }, check = { cleanAccount, cleanBattles };
+  const e = (id, result, at = 1) => ({ id, at, map: 'safe-zone', side: 'first', allies: ['bo', 'emz', 'nori'], enemies: ['colt', 'ash', 'bea'], edge: 2, result });
+  const d = { rank: k.ranks[0], owned: ['bo', 'bea'], history: [e('a', 'won')], account: null, battles: [], since: 5 };
+  assert.deepEqual(unpack(pack(d), k, check), d);
+  for (const bad of ['', '{', 'null', '[]', '{"app":"other","version":1}', '{"app":"pick-prophet","version":9}']) assert.equal(unpack(bad, k, check), null, bad);
+  assert.deepEqual(unpack(pack({ rank: 'x', owned: 'bo', history: [{ id: 1 }], account: { tag: '<b>' }, battles: [1], since: 'z' }), k, check), { rank: '', owned: [], history: [], account: null, battles: [], since: 0 });
+  assert.deepEqual(join([e('a', null), e('b', 'lost', 3)], [e('a', 'won'), e('b', null, 3), e('c', null, 2)]).map((x) => [x.id, x.result]), [['b', 'lost'], ['c', null], ['a', 'won']]);
 });

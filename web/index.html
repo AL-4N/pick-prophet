@@ -29,17 +29,29 @@
     </select>
   </label>
   <button type="button" id="history-open" class="quiet" hidden>History</button>
-  <button type="button" id="roster-open" class="quiet">My brawlers</button>
+  <button type="button" id="roster-open" class="quiet">My account</button>
 </header>
 <main id="app"><noscript>This page needs JavaScript to work out picks.</noscript></main>
 <dialog id="roster" aria-labelledby="roster-title">
+  <h2 id="roster-title">Your account</h2>
+  <div id="account"></div>
+  <details class="backup">
+    <summary>Move to another device</summary>
+    <p>Save a file here, send it to your other phone or computer, and load it there. It has your brawlers, rank, drafts and player tag.</p>
+    <div class="account-actions">
+      <button type="button" id="backup-save" class="quiet">Save backup</button>
+      <label class="quiet file"><input type="file" id="backup-load" accept=".json,application/json">Load backup</label>
+    </div>
+    <p id="backup-note" class="account-note" role="status"></p>
+  </details>
   <form method="dialog">
-    <h2 id="roster-title">My brawlers</h2>
-    <p>Tick the ones you can play in Ranked. Suggestions will only use those. Tick none to see everyone.</p>
+    <h3>Brawlers you can play</h3>
+    <p id="roster-note"></p>
     <div id="roster-list" class="roster"></div>
     <div class="dialog-actions">
       <button type="button" id="roster-all" class="quiet">Tick all</button>
       <button type="button" id="roster-clear" class="quiet">Untick all</button>
+      <button class="quiet">Close</button>
       <button value="save" class="solid">Save brawlers</button>
     </div>
   </form>

@@ -160,9 +160,16 @@ export function risk(slug, state, enemyLeft, taken) {
   return { value: weights.reduce((s, w, i) => s + w * (threats[i]?.w ?? 0), 0), threats: threats.slice(0, 3) };
 }
 
+// ---------- Whose pick is it? ----------
+// In solo Ranked you control one of your team's three picks. state.seat is that pick's place in the order (0-5).
+// Your account and brawler list only count for that pick. With no seat they count for the whole team.
+export const yours = (state, at = state.allies.length + state.enemies.length) => state.seat == null || state.seat === at;
+export const seats = (side) => ORDER.flatMap((x, i) => ((x === 'F') === (side === 'first') ? [i] : []));
+
 // ---------- Put together ----------
-export function scorePick(slug, state, { enemyLeft = turn(state).enemyLeft } = {}) {
+export function scorePick(slug, state, { enemyLeft = turn(state).enemyLeft, mine = yours(state) } = {}) {
   const { map, allies, enemies, bans, rank } = state;
+  const me = mine ? state.me?.[slug] : null;
   const taken = new Set([...allies, ...enemies, ...bans]);
   const str = strength(slug, map, rank);
   const vs = enemies.map((e) => ({ enemy: e, ...versus(slug, e, map) }));
@@ -180,8 +187,9 @@ export function scorePick(slug, state, { enemyLeft = turn(state).enemyLeft } = {
   const added = after.filter((h) => !before.some((b) => b.id === h.id));
   const team = clamp(0.5 * fixedValue - cost(added), -5, 3);
   const danger = risk(slug, state, enemyLeft, taken);
-  const total = str.value + counter + synergy + team - danger.value;
-  const pick = { slug, name: pretty(slug), total, parts: { strength: str.value, counter, synergy, team, risk: -danger.value }, str, vs, pals, trio, fixed, added, danger };
+  const you = me?.value ?? 0;
+  const total = str.value + counter + synergy + team - danger.value + you;
+  const pick = { slug, name: pretty(slug), total, parts: { strength: str.value, counter, synergy, team, risk: -danger.value, you }, me, str, vs, pals, trio, fixed, added, danger };
   pick.reasons = explain(pick, state);
   return pick;
 }
@@ -191,21 +199,26 @@ export function available(state) {
   return brawlers.filter((b) => !taken.has(b) && stats.overall[b]);
 }
 
+// Everyone who can still be picked, best first. "mine" limits it to your brawlers and adds your account.
+export const rankAll = (state, mine = yours(state)) => available(state).filter((b) => !mine || !state.owned || state.owned.has(b))
+  .map((b) => scorePick(b, state, { mine })).sort((a, b) => b.total - a.total);
+
 export function suggest(state, count = 5) {
-  const pool = available(state).filter((b) => !state.owned || state.owned.has(b));
-  const ranked = pool.map((b) => scorePick(b, state)).sort((a, b) => b.total - a.total);
+  const at = state.allies.length + state.enemies.length;
+  const mine = yours(state, at), ranked = rankAll(state, mine);
   const t = turn(state);
   let pair = null;
   if (t.mine && t.streak === 2) {
-    const short = ranked.slice(0, 14);
-    for (let i = 0; i < short.length; i++) for (let j = 0; j < short.length; j++) {
-      if (i === j) continue;
-      const second = scorePick(short[j].slug, { ...state, allies: [...state.allies, short[i].slug] }, { enemyLeft: t.enemyLeft });
-      const total = short[i].total + second.total;
-      if (!pair || total > pair.total + 1e-9) pair = { picks: [short[i].slug, short[j].slug], total };
+    const nextMine = yours(state, at + 1);
+    const first = ranked.slice(0, 14), next = (nextMine === mine ? ranked : rankAll(state, nextMine)).slice(0, 14);
+    for (const a of first) for (const b of next) {
+      if (a.slug === b.slug) continue;
+      const second = scorePick(b.slug, { ...state, allies: [...state.allies, a.slug] }, { enemyLeft: t.enemyLeft, mine: nextMine });
+      const total = a.total + second.total;
+      if (!pair || total > pair.total + 1e-9) pair = { picks: [a.slug, b.slug], total };
     }
   }
-  return { turn: t, picks: ranked.slice(0, count), pair, ranked };
+  return { turn: t, picks: ranked.slice(0, count), pair, ranked, mine };
 }
 
 export function suggestBans(state, count = 6) {
@@ -240,7 +253,8 @@ function explain(p, state) {
   else if (s.known && s.value > 0.8) add(s.value, `Strong in ${modeName} right now (${pts(s.modeEdge)} vs average)`);
   else if (s.known && s.value < -1) add(-s.value, `Warning: weak in ${modeName} right now (${pts(s.modeEdge)} vs average)`);
   if (s.known && s.pick < 0.15) add(6, `Warning: almost nobody plays it in Ranked (${s.pick.toFixed(2)}% of picks), so this is a shaky call`);
-  else if (s.known && s.raw > 1.5 && s.trust < 0.75) add(0.9, `Only ${s.pick.toFixed(1)}% of picks, so mostly mains play it. Skip it if you're not practised`);
+  else if (s.known && s.raw > 1.5 && s.trust < 0.75 && !p.me?.practised) add(0.9, `Only ${s.pick.toFixed(1)}% of picks, so mostly mains play it. Skip it if you're not practised`);
+  for (const n of p.me?.notes ?? []) add(n.weight, n.text);
   for (const v of p.vs) {
     const e = pretty(v.enemy);
     if (Math.abs(v.d) < 1) continue;
@@ -257,5 +271,5 @@ function explain(p, state) {
     if (p.danger.value >= 1.5) add(p.danger.value, `Risk: they can still answer with ${t}`);
     else add(0.4, `Hard to counter from what's left (watch for ${t})`);
   }
-  return out.sort((a, b) => b.weight - a.weight).slice(0, 4).map((x) => x.text);
+  return out.sort((a, b) => b.weight - a.weight).slice(0, p.me ? 5 : 4).map((x) => x.text);
 }

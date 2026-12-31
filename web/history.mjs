@@ -4,9 +4,9 @@ export const CLEAR = 3; // a smaller gap than this counts as "about even"
 
 export function upsert(list, entry) {
   const old = list.find((x) => x.id === entry.id);
-  return [{ result: old?.result ?? null, ...entry }, ...list.filter((x) => x.id !== entry.id)].sort((a, b) => b.at - a.at).slice(0, KEEP);
+  return [{ result: old?.result ?? null, auto: old?.auto ?? false, ...entry }, ...list.filter((x) => x.id !== entry.id)].sort((a, b) => b.at - a.at).slice(0, KEEP);
 }
-export const setResult = (list, id, result) => list.map((x) => (x.id === id ? { ...x, result: x.result === result ? null : result } : x));
+export const setResult = (list, id, result) => list.map((x) => (x.id === id ? { ...x, result: x.result === result ? null : result, auto: false } : x));
 
 export function record(list) {
   const count = (f) => { const l = list.filter((x) => x.result && f(x)); const won = l.filter((x) => x.result === 'won').length; return { won, lost: l.length - won, played: l.length }; };

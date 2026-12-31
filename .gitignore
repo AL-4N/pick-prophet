@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env*
+.DS_Store
+
+# Saved copies of BrawlZone pages: large, and not ours to republish
+data/raw/
+
+# Personal
+my-brawlers.txt

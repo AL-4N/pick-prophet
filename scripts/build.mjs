@@ -1,0 +1,100 @@
+// Turns the cached pages into data/stats.json. Fails loudly if a page stops looking the way it should.
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { MODES, RANKS } from './pages.mjs';
+
+const RAW = new URL('../data/raw/', import.meta.url);
+const read = (n) => readFile(new URL(n, RAW), 'utf8').catch(() => '');
+const num = (s) => Number(String(s).replaceAll(',', '').replace('−', '-').replace(/[+%\s]/g, ''));
+
+function text(html) {
+  return html
+    .replace(/<(script|style|svg|head)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<\/(p|div|li|h\d|tr|section|a|dd|dt)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ')
+    .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+}
+
+function tierList(html) {
+  const s = [...html.matchAll(/self\.__next_f\.push\(\[1,"([\s\S]*?)"\]\)/g)].map((m) => m[1]).join('').replaceAll('\\"', '"');
+  const out = {};
+  const re = /\{"id":(\d+),"name":"([^"]+)","href":"\/brawlers\/([^"]+)"[^{}]*?"score":([\d.]+),"winRate":([\d.]+),"pickRate":([\d.eE-]+),"banRate":([\d.eE-]+),"games":(\d+)/g;
+  for (const m of s.matchAll(re)) {
+    out[m[3]] = { name: m[2], wr: +(m[5] * 100).toFixed(2), pick: +(m[6] * 100).toFixed(3), ban: +(m[7] * 100).toFixed(2), games: +m[8] };
+  }
+  return out;
+}
+
+const warn = [];
+const stats = { source: 'brawlzone.net (sampled Ranked battles via the official Supercell API)', built: new Date().toISOString().slice(0, 10), overall: {}, modes: {}, ranks: {}, maps: {}, brawlers: {} };
+
+stats.overall = tierList(await read('tier-list__ranked.html'));
+if (Object.keys(stats.overall).length < 90) throw new Error('overall ranked list did not parse');
+for (const m of MODES) {
+  stats.modes[m] = tierList(await read(`tier-list__ranked__${m}.html`));
+  if (Object.keys(stats.modes[m]).length < 60) warn.push(`mode ${m}: only ${Object.keys(stats.modes[m]).length} brawlers`);
+}
+for (const r of RANKS) {
+  stats.ranks[r] = tierList(await read(`tier-list__ranked__rank__${r}.html`));
+  if (Object.keys(stats.ranks[r]).length < 60) warn.push(`rank ${r}: only ${Object.keys(stats.ranks[r]).length} brawlers`);
+}
+
+const files = await readdir(RAW);
+const nameToSlug = {};
+for (const [slug, b] of Object.entries(stats.overall)) nameToSlug[b.name.toLowerCase()] = slug;
+nameToSlug['larry & lawrie'] = 'larry-lawrie'; nameToSlug.rey = 'rey'; nameToSlug.ruby = 'ruby';
+const slugOf = (n) => nameToSlug[n.toLowerCase().trim()];
+
+const pool = new Set([...(await read('ranked.html')).matchAll(/href="\/maps\/([a-z0-9-]+)\/([a-z0-9-]+)"/g)].map((m) => `maps__${m[1]}__${m[2]}.html`));
+for (const f of files.filter((f) => pool.has(f))) {
+  const [, mode, slug] = f.replace('.html', '').split('__');
+  const t = text(await read(f));
+  const top = {};
+  for (const m of t.matchAll(/(?:^|\n)(\d+) (.+?) ([\d,]+) decided battles · ([\d.]+)% raw\s+([\d.]+)%/g)) {
+    const s = slugOf(m[2]);
+    if (s) top[s] = { wr: num(m[5]), games: num(m[3]) }; else warn.push(`${f}: unknown "${m[2]}"`);
+  }
+  const trios = [];
+  for (const m of t.matchAll(/(?:^|\n)(?:\d )?([^\n·]+?) · ([^\n·]+?) · ([^\n·]+?) (\d[\d,]*) games · (\d+) players\s+([\d.]+)%/g)) {
+    const team = [m[1], m[2], m[3]].map(slugOf);
+    if (team.every(Boolean)) trios.push({ team, games: num(m[4]), wr: num(m[6]) });
+  }
+  const duels = [];
+  for (const m of t.matchAll(/(?:^|\n)(.+?) (beats|loses to) (.+?) (\d[\d,]*) battles here\s+([+−-] ?[\d.]+)/g)) {
+    const a = slugOf(m[1]), b = slugOf(m[3]);
+    if (a && b) duels.push({ a, b, games: num(m[4]), d: num(m[5]) });
+  }
+  const battles = num((t.match(/From ([\d,]+) sampled Ranked battles/) || [, '0'])[1]);
+  stats.maps[slug] = { mode, battles, top, trios, duels };
+  if (Object.keys(top).length < 5) warn.push(`map ${slug}: only ${Object.keys(top).length} ranked brawlers`);
+}
+
+for (const f of files.filter((f) => /^brawlers__/.test(f))) {
+  const slug = f.replace('brawlers__', '').replace('.html', '');
+  const t = text(await read(f));
+  const part = (from, to) => t.split(from)[1]?.split(to)[0] ?? '';
+  const block = part('\nStrong against\n', '\nPercentage points above or below');
+  const grab = (s) => {
+    const o = {};
+    for (const m of s.matchAll(/(.+?) ([\d,]+) battles\s+([+−-] ?[\d.]+)/g)) {
+      const b = slugOf(m[1]);
+      if (b) o[b] = { d: num(m[3]), games: num(m[2]) }; else warn.push(`${slug}: unknown "${m[1]}"`);
+    }
+    return o;
+  };
+  const strong = grab(block.split('Weak against')[0]);
+  const weak = grab((block.split('Weak against')[1] ?? '').split('Best team-mates')[0]);
+  const mates = grab(block.split('Best team-mates')[1] ?? '');
+  stats.brawlers[slug] = { strong, weak, mates };
+  if (Object.keys(strong).length + Object.keys(weak).length < 6) warn.push(`${slug}: few matchups parsed`);
+}
+
+const rated = async (f) => new Set((await readFile(new URL(`../data/${f}`, import.meta.url), 'utf8')).split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t')[0]));
+const knownBrawlers = await rated('traits.tsv'), knownMaps = await rated('maps.tsv');
+for (const b of Object.keys(stats.overall)) if (!knownBrawlers.has(b)) warn.push(`NEW BRAWLER ${b}: add a row to data/traits.tsv or it won't be suggested`);
+for (const m of Object.keys(stats.maps)) if (!knownMaps.has(m)) warn.push(`NEW MAP ${m}: add a row to data/maps.tsv for layout bonuses`);
+
+await writeFile(new URL('../data/stats.json', import.meta.url), JSON.stringify(stats));
+const pairs = Object.values(stats.brawlers).reduce((n, b) => n + Object.keys(b.strong).length + Object.keys(b.weak).length, 0);
+console.log(`${Object.keys(stats.overall).length} brawlers, ${Object.keys(stats.maps).length} maps, ${pairs} matchup numbers`);
+if (warn.length) console.log('WARN\n' + warn.join('\n'));

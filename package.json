@@ -1,0 +1,16 @@
+{
+  "name": "brawl-drafter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "draft": "node src/cli.mjs",
+    "test": "node --test",
+    "build": "node scripts/site.mjs",
+    "refresh": "node scripts/fetch.mjs --force && node scripts/build.mjs && node scripts/evaluate.mjs",
+    "check": "node scripts/evaluate.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

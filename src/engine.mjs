@@ -1,0 +1,261 @@
+// Scores every available brawler for the current draft. Every term is in rough win-rate points,
+// and the reasons are written from those same terms, so the explanation can't disagree with the pick.
+import { stats, traits, mapTraits, brawlers, pretty } from './data.mjs';
+import { matchup, REASON } from './matchups.mjs';
+
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+const shrink = (value, prior, n, k) => (value * n + prior * k) / (n + k);
+
+// F = team with first pick, S = the other team.
+export const ORDER = ['F', 'S', 'S', 'F', 'F', 'S'];
+
+export function turn(state) {
+  const me = state.side === 'first' ? 'F' : 'S';
+  const n = state.allies.length + state.enemies.length;
+  if (n >= 6) return { done: true, mine: false, streak: 0, enemyLeft: 0 };
+  const who = ORDER[n];
+  let streak = 0;
+  for (let i = n; i < 6 && ORDER[i] === who; i++) streak++;
+  return { done: false, mine: who === me, streak, enemyLeft: ORDER.slice(n).filter((x) => x !== me).length };
+}
+
+// ---------- 1. How strong is this brawler here? ----------
+const centre = new Map();
+function edge(list, slug) {
+  if (!centre.has(list)) {
+    let w = 0, s = 0;
+    for (const b of Object.values(list)) { w += b.games; s += b.games * b.wr; }
+    centre.set(list, w ? s / w : 50);
+  }
+  return list[slug] ? list[slug].wr - centre.get(list) : null;
+}
+
+const modeMeans = {};
+function mapShape(slug) {
+  const mode = stats.maps[slug].mode;
+  if (!modeMeans[mode]) {
+    const same = Object.keys(stats.maps).filter((m) => stats.maps[m].mode === mode).map((m) => mapTraits[m]);
+    modeMeans[mode] = Object.fromEntries(['open', 'wall', 'bush'].map((k) => [k, same.reduce((s, m) => s + m[k], 0) / same.length]));
+  }
+  const m = mapTraits[slug], avg = modeMeans[mode];
+  return { open: m.open - avg.open, wall: m.wall - avg.wall, bush: m.bush - avg.bush };
+}
+// Halved: against real map win rates these ratings point the right way but only weakly (scripts/check-maps.mjs).
+export function mapFit(slug, map) {
+  const t = traits[slug], m = mapShape(map);
+  return 0.5 * clamp(0.25 * m.open * (t.range - 3) + 0.2 * m.wall * (t.lob - 1) + 0.2 * m.bush * (2.5 - t.range + t.vision), -1.5, 1.5);
+}
+
+// Few people play a brawler => mostly its mains do => its win rate flatters it.
+const specialist = (pickPct) => clamp(1 + 0.18 * Math.log2(Math.max(pickPct, 0.05) / 2), 0.45, 1);
+
+const cache = new Map();
+export function strength(slug, map, rank) {
+  const key = `${slug}|${map}|${rank ?? ''}`;
+  if (cache.has(key)) return cache.get(key);
+  const info = stats.maps[map];
+  const all = stats.overall[slug];
+  let out;
+  if (!all) out = { value: -1.5, known: false };
+  else {
+    const mode = stats.modes[info.mode];
+    const overall = shrink(edge(stats.overall, slug), 0, all.games, 1500);
+    let e = mode[slug] ? shrink(edge(mode, slug), overall, mode[slug].games, 1500) : overall;
+    const modeEdge = e;
+    const top = info.top[slug];
+    if (top) e = shrink(top.wr - 50, e, top.games, 1500);
+    else {
+      e += mapFit(slug, map);
+      // The map page lists the top 10, so anyone well played but unlisted did worse than 10th.
+      const tenth = Math.min(...Object.values(info.top).map((x) => x.wr)) - 50;
+      if ((mode[slug]?.games ?? 0) > 3000) e = Math.min(e, tenth);
+    }
+    let rankShift = 0;
+    const list = rank && stats.ranks[rank];
+    if (list?.[slug]) rankShift = 0.7 * shrink(edge(list, slug) - edge(stats.overall, slug), 0, list[slug].games, 2500);
+    e += rankShift;
+    const trust = specialist(all.pick);
+    out = { value: e > 0 ? e * trust : e, raw: e, modeEdge, rankShift, trust, top, place: top ? Object.values(info.top).filter((x) => x.wr > top.wr).length + 1 : null, known: true, pick: all.pick, ban: all.ban };
+  }
+  cache.set(key, out);
+  return out;
+}
+
+// ---------- 2. Matchups, including this map's own quirks ----------
+export function versus(a, b, map) {
+  const base = matchup(a, b);
+  // Range is worth more on open maps: true in 59 of 97 of the published per-map matchups, so only a nudge.
+  const m = { ...base, d: base.d + clamp(0.2 * (traits[a].range - traits[b].range) * (mapTraits[map].open - 3), -1.5, 1.5) };
+  const quirk = stats.maps[map].duels.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+  if (!quirk) return m;
+  const extra = clamp((quirk.a === a ? 1 : -1) * quirk.d * quirk.games / (quirk.games + 600), -4, 4);
+  return { ...m, d: m.d + extra, quirk: extra };
+}
+
+// Three tanks on one team are partly the same problem, so each extra counter adds less.
+// The published numbers also cover all modes and only the most extreme matchups, hence no weight above 0.8.
+const OVERLAP = [0.8, 0.55, 0.35];
+export function stack(values) {
+  const side = (list) => list.sort((a, b) => Math.abs(b) - Math.abs(a)).reduce((s, d, i) => s + d * OVERLAP[Math.min(i, 2)], 0);
+  return side(values.filter((d) => d > 0)) + side(values.filter((d) => d < 0));
+}
+
+// ---------- 3. Team-mates ----------
+export function duo(a, b) {
+  const seen = [stats.brawlers[a]?.mates[b], stats.brawlers[b]?.mates[a]].filter(Boolean);
+  if (!seen.length) return 0;
+  // Halved because many of these pairs are premade teams, not a kit combo.
+  return 0.5 * seen.reduce((s, x) => s + x.d * x.games / (x.games + 800), 0) / seen.length;
+}
+function trioBonus(slug, allies, map, taken) {
+  if (!allies.length) return { value: 0 };
+  let best = { value: 0 };
+  for (const t of stats.maps[map].trios) {
+    if (!t.team.includes(slug) || !allies.every((x) => t.team.includes(x))) continue;
+    if (t.team.some((x) => x !== slug && !allies.includes(x) && taken.has(x))) continue; // third member banned or picked
+    const v = Math.min(2, 0.2 * (t.wr - 50) * t.games / (t.games + 300)) * (allies.length === 2 ? 1 : 0.6);
+    if (v > best.value) best = { value: v, trio: t };
+  }
+  return best;
+}
+
+// ---------- 4. Does the team still make sense? ----------
+export function holes(team, enemies, map) {
+  const T = team.map((s) => traits[s]), M = mapTraits[map], mode = stats.maps[map].mode;
+  const left = 3 - team.length, max = (k) => Math.max(0, ...T.map((t) => t[k]));
+  const out = [];
+  // Missing things can still be fixed by later picks, so they cost less early on.
+  const missing = (id, cost, text) => out.push({ id, cost: cost * [1, 0.5, 0.2, 0][left], text });
+  const clash = (id, cost, text) => out.push({ id, cost, text });
+  const tanks = enemies.filter((e) => traits[e].tank >= 4).length;
+  if (max('shred') <= 3) missing('shred', 1 + 1.2 * tanks, tanks ? 'answer to their tanks' : 'tank-killing damage');
+  if (max('range') <= 3) missing('range', M.open >= 4 ? 2.5 : 1, 'long range');
+  if (max('tank') <= 2 && max('cc') <= 2) missing('peel', 1.5, 'protection against divers');
+  if (['brawl-ball', 'hot-zone'].includes(mode) && max('tank') <= 3 && max('area') <= 3) missing('hold', 1.5, 'someone to hold space');
+  if (['double-swoosh', 'sneaky-fields', 'undermine', 'flaring-phoenix'].includes(map) && max('vision') === 0) missing('vision', 0.6, 'bush vision');
+  const lobs = T.filter((t) => t.lob >= 5).length;
+  if (lobs >= 2) clash('lobs', 1.5 * (lobs - 1) ** 1.5, `${lobs} throwers get rushed down`);
+  const heals = T.filter((t) => t.heal >= 4).length;
+  if (heals >= 2) clash('heals', 1.5, 'two healers leave too little damage');
+  const melee = T.filter((t) => t.range <= 2).length;
+  if (melee >= 3 || (melee >= 2 && M.open >= 4)) clash('melee', melee >= 3 ? 2 : 1.2, 'too many short-range brawlers');
+  if (lobs && T.some((t) => t.brk >= 3 && t.lob < 5)) clash('walls', 0.6, "wall-breaking removes your thrower's cover");
+  return out;
+}
+
+// ---------- 5. What could they still pick into it? ----------
+export function risk(slug, state, enemyLeft, taken) {
+  if (!enemyLeft) return { value: 0, threats: [] };
+  const threats = [];
+  for (const c of brawlers) {
+    if (c === slug || taken.has(c)) continue;
+    const m = versus(slug, c, state.map);
+    if (m.d >= 0) continue;
+    const s = strength(c, state.map, state.rank);
+    const likely = clamp(0.35 + s.value / 8 + Math.log2(Math.max(s.pick ?? 0.1, 0.1)) / 12, 0.05, 1);
+    threats.push({ slug: c, d: m.d, w: -m.d * likely });
+  }
+  threats.sort((a, b) => b.w - a.w);
+  const weights = [0.5, 0.3, 0.15].slice(0, enemyLeft);
+  return { value: weights.reduce((s, w, i) => s + w * (threats[i]?.w ?? 0), 0), threats: threats.slice(0, 3) };
+}
+
+// ---------- Put together ----------
+export function scorePick(slug, state, { enemyLeft = turn(state).enemyLeft } = {}) {
+  const { map, allies, enemies, bans, rank } = state;
+  const taken = new Set([...allies, ...enemies, ...bans]);
+  const str = strength(slug, map, rank);
+  const vs = enemies.map((e) => ({ enemy: e, ...versus(slug, e, map) }));
+  let counter = stack(vs.map((x) => x.d));
+  // Matchup wins by a brawler almost nobody plays are mostly its mains winning.
+  if (counter > 0 && str.known) counter *= 0.4 + 0.6 * str.trust;
+  const pals = allies.map((a) => ({ ally: a, d: duo(slug, a) }));
+  const trio = trioBonus(slug, allies, map, taken);
+  const synergy = clamp(pals.reduce((s, x) => s + x.d, 0) + trio.value, -4, 4);
+  const before = holes(allies, enemies, map), after = holes([...allies, slug], enemies, map);
+  const late = [0.2, 0.5, 1][allies.length];
+  const cost = (list) => list.reduce((s, h) => s + h.cost, 0);
+  const fixed = allies.length ? before.filter((h) => !after.some((x) => x.id === h.id)) : [];
+  const fixedValue = fixed.reduce((s, h) => s + h.cost / [0, 0.2, 0.5][allies.length] * late, 0);
+  const added = after.filter((h) => !before.some((b) => b.id === h.id));
+  const team = clamp(0.5 * fixedValue - cost(added), -5, 3);
+  const danger = risk(slug, state, enemyLeft, taken);
+  const total = str.value + counter + synergy + team - danger.value;
+  const pick = { slug, name: pretty(slug), total, parts: { strength: str.value, counter, synergy, team, risk: -danger.value }, str, vs, pals, trio, fixed, added, danger };
+  pick.reasons = explain(pick, state);
+  return pick;
+}
+
+export function available(state) {
+  const taken = new Set([...state.allies, ...state.enemies, ...state.bans]);
+  return brawlers.filter((b) => !taken.has(b) && stats.overall[b]);
+}
+
+export function suggest(state, count = 5) {
+  const pool = available(state).filter((b) => !state.owned || state.owned.has(b));
+  const ranked = pool.map((b) => scorePick(b, state)).sort((a, b) => b.total - a.total);
+  const t = turn(state);
+  let pair = null;
+  if (t.mine && t.streak === 2) {
+    const short = ranked.slice(0, 14);
+    for (let i = 0; i < short.length; i++) for (let j = 0; j < short.length; j++) {
+      if (i === j) continue;
+      const second = scorePick(short[j].slug, { ...state, allies: [...state.allies, short[i].slug] }, { enemyLeft: t.enemyLeft });
+      const total = short[i].total + second.total;
+      if (!pair || total > pair.total + 1e-9) pair = { picks: [short[i].slug, short[j].slug], total };
+    }
+  }
+  return { turn: t, picks: ranked.slice(0, count), pair, ranked };
+}
+
+export function suggestBans(state, count = 6) {
+  const pool = available(state);
+  return pool.map((slug) => {
+    const s = strength(slug, state.map, state.rank);
+    const taken = new Set([...state.bans, slug]);
+    const answer = risk(slug, state, 3, taken);
+    // Hard to answer + strong here + the ladder already treats it as a problem.
+    const value = s.value + 0.05 * Math.min(s.ban ?? 0, 50) - 0.6 * answer.value;
+    return { slug, name: pretty(slug), value, str: s, answers: answer.threats.map((t) => pretty(t.slug)) };
+  }).sort((a, b) => b.value - a.value).slice(0, count);
+}
+
+// Rough comparison of two finished drafts. Not a win probability.
+export function compare(state) {
+  const side = (us, them) => us.reduce((s, a) => s + strength(a, state.map, state.rank).value, 0)
+    + us.flatMap((a, i) => us.slice(i + 1).map((b) => duo(a, b))).reduce((s, x) => s + x, 0)
+    - holes(us, them, state.map).reduce((s, h) => s + h.cost, 0);
+  const duels = 0.5 * state.allies.flatMap((a) => state.enemies.map((e) => versus(a, e, state.map).d)).reduce((s, x) => s + x, 0);
+  return { edge: side(state.allies, state.enemies) - side(state.enemies, state.allies) + duels, duels };
+}
+
+// ---------- Reasons ----------
+const pts = (x) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1)}`;
+function explain(p, state) {
+  const out = [];
+  const M = stats.maps[state.map], mapName = pretty(state.map), modeName = pretty(M.mode);
+  const add = (weight, text) => out.push({ weight, text });
+  const s = p.str;
+  if (s.top) add(Math.abs(s.value) + 0.5, `#${s.place} on ${mapName}: wins ${s.top.wr.toFixed(1)}% of ${s.top.games.toLocaleString('en-US')} ranked games there`);
+  else if (s.known && s.value > 0.8) add(s.value, `Strong in ${modeName} right now (${pts(s.modeEdge)} vs average)`);
+  else if (s.known && s.value < -1) add(-s.value, `Warning: weak in ${modeName} right now (${pts(s.modeEdge)} vs average)`);
+  if (s.known && s.pick < 0.15) add(6, `Warning: almost nobody plays it in Ranked (${s.pick.toFixed(2)}% of picks), so this is a shaky call`);
+  else if (s.known && s.raw > 1.5 && s.trust < 0.75) add(0.9, `Only ${s.pick.toFixed(1)}% of picks, so mostly mains play it. Skip it if you're not practised`);
+  for (const v of p.vs) {
+    const e = pretty(v.enemy);
+    if (Math.abs(v.d) < 1) continue;
+    const src = v.real ? `${v.games.toLocaleString('en-US')} games` : 'my estimate';
+    const why = v.why && REASON[v.why] ? `. ${v.d > 0 ? REASON[v.why](p.name, e) : REASON[v.why](e, p.name)}` : '';
+    add(Math.abs(v.d) + (v.real ? 0.5 : 0), v.d > 0 ? `Good into ${e} (${pts(v.d)}, ${src})${why}` : `Warning: bad into ${e} (${pts(v.d)}, ${src})${why}`);
+  }
+  if (p.trio.trio) add(p.trio.value + 0.3, `One of this map's best trios: ${p.trio.trio.team.map(pretty).join(', ')} (${p.trio.trio.games} games)`);
+  for (const a of p.pals) if (a.d >= 0.6) add(a.d, `Pairs well with ${pretty(a.ally)} (${pts(a.d)})`);
+  for (const h of p.fixed) add(h.cost + 0.1, `Gives your team ${h.text}`);
+  for (const h of p.added) if (h.cost >= 0.6) add(h.cost + 0.2, h.id === 'lobs' || h.id === 'heals' || h.id === 'melee' || h.id === 'walls' ? `Warning: ${h.text}` : `Warning: your team would have no ${h.text}`);
+  if (p.danger.threats.length) {
+    const t = p.danger.threats.slice(0, 2).map((x) => pretty(x.slug)).join(' or ');
+    if (p.danger.value >= 1.5) add(p.danger.value, `Risk: they can still answer with ${t}`);
+    else add(0.4, `Hard to counter from what's left (watch for ${t})`);
+  }
+  return out.sort((a, b) => b.weight - a.weight).slice(0, 4).map((x) => x.text);
+}

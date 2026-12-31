@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brawl drafter</title>
+<meta name="description" content="Enter the map, bans and picks. Get the best brawler to pick next, and why.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<header class="top">
+  <h1>Brawl drafter</h1>
+  <label class="rank"><span class="rank-text">Your rank</span>
+    <select id="rank">
+      <option value="">All ranks</option>
+      <option value="diamond">Diamond or below</option>
+      <option value="mythic">Mythic</option>
+      <option value="legendary">Legendary</option>
+      <option value="masters">Masters or Pro</option>
+    </select>
+  </label>
+  <button type="button" id="roster-open" class="quiet">My brawlers</button>
+</header>
+<main id="app"><noscript>This page needs JavaScript to work out picks.</noscript></main>
+<dialog id="roster" aria-labelledby="roster-title">
+  <form method="dialog">
+    <h2 id="roster-title">My brawlers</h2>
+    <p>Tick the ones you can play in Ranked. Suggestions will only use those. Tick none to see everyone.</p>
+    <div id="roster-list" class="roster"></div>
+    <div class="dialog-actions">
+      <button type="button" id="roster-clear" class="quiet">Untick all</button>
+      <button value="save" class="solid">Save brawlers</button>
+    </div>
+  </form>
+</dialog>
+<footer>
+  <p>Stats from <a href="https://brawlzone.net/ranked">BrawlZone</a>, taken <span id="built"></span>. Scores are a guide, not a win chance.</p>
+  <p>This material is unofficial and is not endorsed by Supercell. For more information see <a href="https://www.supercell.com/fan-content-policy">Supercell's Fan Content Policy</a>.</p>
+</footer>
+</body>
+</html>

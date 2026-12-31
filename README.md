@@ -4,9 +4,15 @@ It sees the right pick before you do.
 
 Enter the map, bans and picks from a Brawl Stars Ranked draft. It shows the best brawler to pick next and why.
 
+![A draft on Safe Zone. Pick Prophet suggests Bibi, with the reasons, who Bibi beats and who beats Bibi](docs/draft.jpg)
+
 It also shows their best picks on their turn, who each brawler beats and loses to, and who wins most on each map. You can mark drafts won or lost, share a draft as a link, undo with Cmd+Z or Ctrl+Z, and add the site to your phone's home screen.
 
 **Practice drafts** put you on a random side against bots, so you can train without a match. After any draft, **pick review** replays it and shows how close each of your picks was to the best one at that moment. There's a **tier list** for every map, and an info page for every brawler with their best maps, matchups and team-mates.
+
+| Pick review | Tier list | On your phone |
+| --- | --- | --- |
+| <img src="docs/pick-review.jpg" alt="A finished practice draft, with each pick rated against the best one available" width="400"> | <img src="docs/tier-list.jpg" alt="Tier list for Safe Zone, from S down to D" width="400"> | <img src="docs/phone.jpg" alt="The same draft screen on a phone" width="180"> |
 
 Connect a player tag and it gets personal: it only suggests brawlers you have at Power 11, favours ones you play well, and fills in match results from your battle log. In solo Ranked, tell it which pick is yours and your account counts for that pick only. It can't watch a draft live, because Supercell's API only shows matches after they end.
 
@@ -84,6 +90,7 @@ How much each part counts is a judgment call. It hasn't been tested on full real
 - `worker/index.mjs`: the only server code, which looks up a player and keeps the API key private
 - `web/`: the website
 - `web/img/`: brawler and map pictures
+- `docs/`: the screenshots on this page
 - `scripts/`: downloading stats and pictures, building data, building the site
 - `data/traits.tsv` and `data/maps.tsv`: hand-made ratings, fine to edit
 

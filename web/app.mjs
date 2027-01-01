@@ -1,14 +1,16 @@
 import { stats, traits, mapInfo, pastMaps, brawlers, pretty } from './src/data.mjs';
 import { suggest, suggestBans, rankAll, scorePick, compare, prepare, turn, versus, seats, yours, ORDER } from './src/engine.mjs';
-import { tiers, bestOf, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard, swapSides, worthUpgrading, TELLING, CLOSE as NEAR } from './src/coach.mjs';
+import { tiers, bestOf, bestMaps, bestTrios, review, hindsight, lessons, flip, botPick, botBans, project, guard, swapSides, worthUpgrading, TELLING, CLOSE as NEAR } from './src/coach.mjs';
 import { realMatchup } from './src/matchups.mjs';
-import { explainPick, explainLead, explainGap, explainBan, explainChoice, theirReasons } from './src/explain.mjs';
+import { explainPick, explainLead, explainGap, explainBan, explainChoice, theirReasons, playerOf } from './src/explain.mjs';
+import { buildFor } from './src/builds.mjs';
+import { CREW, STRANGER, bestFor, blend, bestPair } from './src/crew.mjs';
 import { helpTexts, freshness } from './src/help.mjs';
 import { pack, unpack, join, cleanNotes, NOTE } from './backup.mjs';
 import { cleanPerson, cleanFriends, nameOf, MAX_FRIENDS } from './people.mjs';
 import { findBrawler, findMap, findSeveral } from './src/names.mjs';
-import { h, button, pts, bar, face, mapPicture, store } from './ui.mjs';
-import { menu } from './menu.mjs';
+import { h, button, pts, face, mapPicture, store } from './ui.mjs';
+import { menu, more } from './menu.mjs';
 import { toHash, fromHash, toText } from './share.mjs';
 import { nextJob, readFeed, alreadySent } from './feed.mjs';
 import { upsert, setResult, record, breakdown, form, clean, CLEAR, KEEP } from './history.mjs';
@@ -39,10 +41,10 @@ function search(q, from) {
 
 // ---------- state ----------
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const fresh = () => ({ id: newId(), phase: 'map', map: null, side: 'first', seat: null, practice: false, hint: false, skip: [], bans: [], allies: [], enemies: [] });
+const fresh = () => ({ id: newId(), phase: 'map', map: null, side: 'first', seat: null, practice: false, hint: false, skip: [], bans: [], allies: [], enemies: [], by: [] });
 function restore(d) {
   const ok = d && d.map && fromHash(toHash({ side: 'first', bans: [], allies: [], enemies: [], ...d }), known);
-  return ok ? { ...ok, id: typeof d.id === 'string' ? d.id : newId(), shared: d.shared === true, practice: d.practice === true, hint: d.hint === true, skip: [d.skip ?? []].flat().filter((b) => brawlers.includes(b)), seat: seats(ok.side).includes(d.seat) ? d.seat : null, phase: d.phase === 'bans' && !ok.allies.length && !ok.enemies.length ? 'bans' : 'picks' } : null;
+  return ok ? { ...ok, id: typeof d.id === 'string' ? d.id : newId(), shared: d.shared === true, practice: d.practice === true, hint: d.hint === true, skip: [d.skip ?? []].flat().filter((b) => brawlers.includes(b)), seat: seats(ok.side).includes(d.seat) ? d.seat : null, by: [d.by ?? []].flat().slice(0, 3).map((x) => (typeof x === 'string' ? x : null)), phase: d.phase === 'bans' && !ok.allies.length && !ok.enemies.length ? 'bans' : 'picks' } : null;
 }
 let draft = fresh();
 try { draft = restore(store.get('draft', null)) ?? draft; } catch { /* unreadable: start clean */ }
@@ -69,8 +71,10 @@ const friendName = () => (using ? nameOf(friends.find((f) => f.account.tag === u
 const whose = (word = 'your') => (using ? `${friendName()}'s` : word);
 load(friends.find((f) => f.account.tag === using) ?? self);
 let history = clean(store.get('history', []), known);
-let view = store.get('view', 'me') === 'all' ? 'all' : 'me'; // picks for that account, or in general
-let sortBest = store.get('sort', 'name') === 'best';
+let view = ['all', 'team'].includes(store.get('view', 'me')) ? store.get('view', 'me') : 'me'; // picks for that account, for a team of friends, or in general
+if (view === 'team' && using) { using = null; load(self); } // a team always includes your own account
+let crew = [store.get('crew', [])].flat(); // who's on that team: 'me' and friends' tags
+let sortBest = store.get('sort', 'best') === 'best';
 let wantsMine = false; // chose "My account" before there was one
 let notes = cleanNotes(store.get('notes', {}), known.maps);
 let lastBans = [store.get('last-bans', [])].flat().filter((b) => brawlers.includes(b)).slice(0, MAX_BANS);
@@ -85,15 +89,55 @@ let looking = false;   // tapping a brawler shows its info instead of picking it
 let fixing = null; // { team, i } while swapping out a pick that was entered wrong
 let ideas = [];    // what the number keys pick from
 let showMore = false;
+let lastView = view === 'all' ? 'me' : view; // what 0 switches back to
+let finding = false;   // on a phone, the list of every brawler covers the screen
+let homeTab = 'maps';
 
 const hasMine = () => owned.size > 0 || !!me;
-const isMine = () => view === 'me' && hasMine();
+// The team: what you chose, or everyone if there are only two or three of you.
+function crewIds() {
+  const all = ['me', ...friends.map((f) => f.account.tag)], kept = crew.filter((id) => all.includes(id)).slice(0, CREW);
+  return kept.length >= 2 ? kept : all.length <= CREW ? all : [];
+}
+const isTeam = () => view === 'team' && crewIds().length >= 2;
+const isMine = () => view !== 'all' && !isTeam() && hasMine();
+const people = new WeakMap(); // so a friend's numbers are only worked out again when their account changes
+function person(id) {
+  if (id === 'me') return { id, who: null, owned: owned.size ? owned : null, me };
+  const f = friends.find((x) => x.account.tag === id), name = nameOf(f.account);
+  if (!people.has(f)) people.set(f, { id, who: name, owned: f.owned.length ? new Set(f.owned) : null, me: comfort(f.account, f.battles, name) });
+  return people.get(f);
+}
+const nameFor = (id) => (id === 'me' ? 'You' : id === 'other' ? 'Someone else' : nameOf(friends.find((f) => f.account.tag === id).account));
+// draft.by says who makes your team's first, second and third pick. Empty means it isn't decided.
+const byAt = (d, k) => { const id = d.by?.[k]; return id && (id === 'other' || crewIds().includes(id)) ? id : null; };
+const setBy = (d, k, id) => { d.by = [0, 1, 2].map((i) => (i === k ? id : d.by?.[i] ?? null)); };
+function peopleFor(k, d = draft) {
+  const set = byAt(d, k);
+  if (set) return [set === 'other' ? STRANGER : person(set)];
+  const busy = [0, 1, 2].filter((i) => i !== k).map((i) => byAt(d, i)), left = crewIds().filter((id) => !busy.includes(id));
+  return left.length ? left.map(person) : [STRANGER];
+}
+// Notes who made this pick: whoever you said, or whoever plays that brawler best.
+function sign(d, slug) {
+  const k = d.allies.length;
+  if (isTeam() && !byAt(d, k)) { const p = bestFor(slug, peopleFor(k, d)); setBy(d, k, p && p !== STRANGER ? p.id : null); }
+}
 const forFriend = () => using !== null && isMine(); // trying out a friend's account
-const engineState = (mine = isMine()) => ({ ...draft, rank: rank || null, skip: null, who: friendName(), ...personal(mine, owned, me) });
+const lensNow = () => (isTeam() ? 'team' : isMine() ? 'me' : 'all');
+function engineState(as = lensNow()) {
+  const base = { ...draft, rank: rank || null, skip: null };
+  if (as !== 'team') return { ...base, who: friendName(), ...personal(as === 'me', owned, me) };
+  const each = (k) => ({ who: null, ...blend(peopleFor(k), brawlers) });
+  return { ...base, seat: null, ...each(draft.allies.length), each };
+}
 // Who bans should protect: your favourites, or your top brawlers if you haven't chosen any.
-const protect = () => (hasMine() && !isMine() ? new Set() : favs.size ? favs : new Set(isMine() && account ? mains(account) : []));
+const protect = () => (isTeam() ? new Set(crewIds().flatMap((id) => { const f = friends.find((x) => x.account.tag === id), a = f ? f.account : account, l = f ? f.favs : [...favs]; return (l.length ? l : a ? mains(a) : []).slice(0, 4); })) : hasMine() && !isMine() ? new Set() : favs.size ? favs : new Set(isMine() && account ? mains(account) : []));
 function put(next) {
+  const theirs = draft.phase === 'picks' && !turn(draft).mine;
   draft = next; showMore = false; fixing = null; practising = false; looking = false;
+  // Keep the list open while there's more to enter: the rest of the bans, or their second pick in a row.
+  finding = finding && (draft.phase === 'bans' ? draft.bans.length < maxBans() : theirs && !turn(draft).done && !turn(draft).mine);
   store.set('draft', draft);
   render();
   if (innerWidth < 832) scrollTo(0, 0); // stacked layout: bring the board and next step back into view
@@ -114,9 +158,26 @@ function redo() {
   past.push(draft); put(next);
 }
 function setView(next) {
-  if (next === 'me' && !hasMine()) { wantsMine = true; render(); openRoster("Connect your account, or tick the brawlers you can play, and picks will be made for you."); return; }
-  view = next; store.set('view', view); showMore = false; render();
-  toast(view === 'me' ? (using ? `Picks are now for ${friendName()}` : me ? 'Picks now use your brawlers and how well you play them' : 'Picks now use only your brawlers') : 'Picks now use every brawler, the same for everyone');
+  if (next === 'me' && !hasMine()) { wantsMine = true; render(); openRoster("Connect your account or tick the brawlers you can play."); return; }
+  view = next; if (view !== 'all') lastView = view;
+  store.set('view', view); showMore = false; render();
+  toast(`Picks for ${view === 'team' ? listNames([...crewIds().filter((id) => id !== 'me').map(nameFor), ...(crewIds().includes('me') ? ['You'] : [])]) : view === 'me' ? friendName() ?? 'you' : 'anyone'}`);
+}
+const listNames = (l) => l.map((n, i) => (i && n === 'You' ? 'you' : n)).join(', ').replace(/, ([^,]*)$/, ' and $1');
+// Picks for you and friends together. Each pick then says who should take it.
+function teamView() {
+  if (using) { savePerson(); ticket++; using = null; store.set('using', null); load(self); rankMenu.set(rank); ownLabel(); }
+  if (crewIds().length < 2) { drawLens(); crewSheet(); return; }
+  const k = seats(draft.side).indexOf(draft.seat);
+  if (k >= 0 && !draft.by?.includes('me') && crewIds().includes('me')) { setBy(draft, k, 'me'); store.set('draft', draft); }
+  setView('team'); refreshFriends();
+}
+function crewSheet() {
+  const on = new Set(crewIds()), all = ['me', ...friends.map((f) => f.account.tag)], go = button('Use this team', () => { crew = all.filter((id) => on.has(id)); store.set('crew', crew); $('sheet').close(); teamView(); }, 'solid');
+  const rows = all.map((id) => h('label', {}, h('input', { type: 'checkbox', checked: on.has(id), on: { change: (e) => { if (e.target.checked) on.add(id); else on.delete(id); draw(); } } }), h('span', {}, nameFor(id))));
+  const draw = () => { go.disabled = on.size < 2; for (const r of rows) { const i = r.firstChild; i.disabled = !i.checked && on.size >= CREW; } };
+  draw();
+  openSheet("Who's on your team?", h('p', {}, 'Choose two or three.'), h('div', { class: 'crew' }, rows), h('div', { class: 'acts' }, go, button('Add a friend', friendSheet, 'quiet')));
 }
 // Makes picks for someone else: a friend's tag, or null for you.
 function switchTo(tag) {
@@ -134,11 +195,12 @@ function drawLens() {
   if (lens.dataset.names !== names) { // only when the list changes, so the keyboard keeps its place
     lens.dataset.names = names;
     for (const l of lens.querySelectorAll('.friend')) l.remove();
-    [...lens.querySelectorAll('label')].at(-1).after(...friends.map((f) => h('label', { class: 'friend' }, h('input', { type: 'radio', name: 'lens', value: f.account.tag }), h('span', { title: nameOf(f.account) }, h('b', {}, nameOf(f.account))))));
+    if (friends.length) [...lens.querySelectorAll('label')].at(-1).before(h('label', { class: 'friend' }, h('input', { type: 'radio', name: 'lens', value: 'team' }), h('span', { title: 'Picks for you and your friends together' }, 'Team')));
+    [...lens.querySelectorAll('label')].at(0).after(...friends.map((f) => h('label', { class: 'friend' }, h('input', { type: 'radio', name: 'lens', value: f.account.tag }), h('span', { title: nameOf(f.account) }, h('b', {}, nameOf(f.account))))));
     lens.classList.toggle('many', friends.length > 0); $('friend-add').hidden = !friends.length;
   }
   $('lens-me').textContent = self.account || !self.owned.length ? 'My account' : 'My brawlers';
-  for (const i of lens.querySelectorAll('input')) i.checked = i.value === (isMine() ? using ?? 'me' : 'all');
+  for (const i of lens.querySelectorAll('input')) i.checked = i.value === (isTeam() ? 'team' : isMine() ? using ?? 'me' : 'all');
   // With many friends the row scrolls, so keep the chosen one in sight.
   const on = lens.querySelector(':checked').parentElement, left = on.offsetLeft, right = left + on.offsetWidth;
   if (left < lens.scrollLeft || right > lens.scrollLeft + lens.clientWidth) lens.scrollLeft = left - 24;
@@ -152,11 +214,11 @@ const newDraft = (map = null) => change((d) => Object.assign(d, fresh(), { share
 
 // Ranked gives every player one ban. In practice you get one for your pick, or all three if you pick for the whole team, and the bots do the rest.
 const maxBans = (d = draft) => (!d.practice ? MAX_BANS : d.seat === null ? 3 : 1);
-const counts = () => !draft.shared && !draft.practice && (!forFriend() || history.some((x) => x.id === draft.id)); // does this draft belong in your history?
+const counts = () => !draft.shared && !draft.practice && ((!forFriend() && !(isTeam() && !crewIds().includes('me'))) || history.some((x) => x.id === draft.id)); // does this draft belong in your history?
 const botTurn = () => { const t = turn(draft); return draft.practice && draft.phase === 'picks' && !t.done && !(t.mine && mineNow()); };
 function startPractice(map = pool[Math.floor(Math.random() * pool.length)]) {
   const side = Math.random() < 0.5 ? 'first' : 'second';
-  change((d) => Object.assign(d, fresh(), { shared: false, practice: true, map, phase: 'bans', side, seat: seats(side)[Math.floor(Math.random() * 3)] }));
+  change((d) => Object.assign(d, fresh(), { shared: false, practice: true, map, phase: 'bans', side, seat: isTeam() ? null : seats(side)[Math.floor(Math.random() * 3)] }));
 }
 let botTimer;
 function runBots() {
@@ -182,7 +244,7 @@ function take(slug) {
   if (draft.phase === 'bans') { if (draft.bans.length < maxBans()) change((d) => d.bans.push(slug)); return; }
   const t = turn(draft);
   if (t.done) return;
-  change((d) => (t.mine ? d.allies : d.enemies).push(slug));
+  change((d) => { if (t.mine) sign(d, slug); (t.mine ? d.allies : d.enemies).push(slug); });
   // Saved here and not while drawing the page, so "Delete all drafts" doesn't bring the current one back.
   // A draft someone shared with you only joins your history if you give it a result.
   if (turn(draft).done && counts()) saveDraft();
@@ -194,12 +256,14 @@ function takeMany(slugs) {
       if ([...d.bans, ...d.allies, ...d.enemies].includes(b)) continue;
       if (d.phase === 'bans') { if (d.bans.length < maxBans()) d.bans.push(b); continue; }
       const t = turn(d);
-      if (!t.done) (t.mine ? d.allies : d.enemies).push(b);
+      if (t.done) continue;
+      if (t.mine) sign(d, b);
+      (t.mine ? d.allies : d.enemies).push(b);
     }
   });
   if (draft.phase === 'picks' && turn(draft).done && counts()) saveDraft();
 }
-const entryFor = (d) => ({ id: d.id, at: history.find((x) => x.id === d.id)?.at ?? Date.now(), map: d.map, side: d.side, allies: d.allies, enemies: d.enemies, bans: d.bans, rank, edge: +compare(engineState()).edge.toFixed(1), me: forFriend() ? history.find((x) => x.id === d.id)?.me : d.allies[seats(d.side).indexOf(d.seat)] });
+const entryFor = (d) => ({ id: d.id, at: history.find((x) => x.id === d.id)?.at ?? Date.now(), map: d.map, side: d.side, allies: d.allies, enemies: d.enemies, bans: d.bans, rank, edge: +compare(engineState()).edge.toFixed(1), me: forFriend() ? history.find((x) => x.id === d.id)?.me : d.allies[isTeam() ? [0, 1, 2].findIndex((k) => byAt(d, k) === 'me') : seats(d.side).indexOf(d.seat)] });
 function saveHistory(list) { history = list; store.set('history', history); $('history-open').hidden = !history.length; publish(); }
 // A finished draft goes into your history, and the first time also to everyone's drafts unless you turned that off.
 function saveDraft() {
@@ -238,7 +302,7 @@ const withoutKey = ({ pub, ...x }) => x;
 function setSharing(on) {
   sharing = on; store.set('sharing', on);
   if (!on) { takeDown(history); saveHistory(history.map(withoutKey)); }
-  toast(on ? 'Your next finished drafts will show up here' : 'Yours are taken down, and new ones stay on this device');
+  toast(on ? 'New drafts will show up here' : 'Taken down. New drafts stay on this device');
 }
 function shareOne(x, on) {
   if (!on) takeDown([x]);
@@ -271,9 +335,8 @@ const FEED_SAYS = { empty: 'No drafts here yet. Finish one and it shows up.', fa
 function feedPreview() {
   const box = h('section', { class: 'home-tiers home-feed' });
   const draw = (state) => box.replaceChildren(
-    h('div', { class: 'home-tiers-head' }, titled(h('h2', {}, "Everyone's drafts"), 'feed'), feed.list.length ? button('See all', () => feedSheet(), 'quiet') : ''),
-    shareBox(() => draw(state)),
-    feed.list.length ? h('ul', { class: 'feed' }, feed.list.slice(0, 4).map(feedRow)) : h('p', { class: 'note', role: 'status' }, FEED_SAYS[state]),
+    h('div', { class: 'home-tiers-head' }, h('h2', { class: 'sr' }, "Everyone's drafts"), titled(shareBox(() => draw(state)), 'feed'), feed.list.length ? button('See all', () => feedSheet(), 'quiet') : ''),
+    feed.list.length ? h('ul', { class: 'feed' }, feed.list.slice(0, 8).map(feedRow)) : h('p', { class: 'note', role: 'status' }, FEED_SAYS[state]),
     state === 'failed' && !feed.list.length ? button('Try again', load, 'quiet') : '');
   const load = () => { draw('loading'); loadFeed().then((x) => { feed = { ...x, at: Date.now() }; draw('empty'); }, () => draw('failed')); };
   if (Date.now() - feed.at > 30e3) load(); else draw('empty');
@@ -339,8 +402,9 @@ function mapsFor(q) {
 // ---------- pop-up sheet ----------
 function openSheet(title, ...body) { sheetFrom(null, title, ...body); }
 function sheetFrom(back, title, ...body) {
+  const was = $('sheet').scrollTop; // Back returns to this spot
   $('sheet-title').textContent = title;
-  $('sheet-body').replaceChildren(...[back && button('Back', back, 'quiet back'), ...body.flat()].filter(Boolean));
+  $('sheet-body').replaceChildren(...[back && button('Back', () => { back(); $('sheet').scrollTop = was; }, 'quiet back'), ...body.flat()].filter(Boolean));
   if (!$('sheet').open) $('sheet').showModal();
   $('sheet').scrollTop = 0;
 }
@@ -351,7 +415,7 @@ const partList = (parts) => h('dl', { class: 'explain' }, parts.map((p) => h('di
 function scoreSheet(p, next = null, back = null) {
   const again = () => scoreSheet(p, next, back);
   sheetFrom(back, `Why ${p.name} scores ${pts(p.total)}`,
-    next ? h('p', { class: 'lead-line' }, explainLead(p, next, friendName())) : null,
+    next ? h('p', { class: 'lead-line' }, explainLead(p, next, playerOf(p, engineState()))) : null,
     partList(explainPick(p, engineState())),
     h('div', { class: 'total' }, h('span', {}, 'Total'), h('span', { class: 'score' }, pts(p.total))),
     button('What do these points mean?', () => sheetFrom(again, HELP.score[0], h('div', { class: 'help-text' }, HELP.score[1].map((t) => h('p', {}, t)))), 'quiet more'));
@@ -369,7 +433,7 @@ function favSheet(back = null) {
   }, 'tile', { 'aria-pressed': String(favs.has(b)) }); return t; };
   const top = account ? mains(account) : [];
   sheetFrom(back, `${whose('Your')} favourites`,
-    h('p', {}, `Tap the brawlers ${using ? `${friendName()} likes` : 'you like'} to play. ${using ? 'Their' : 'Your'} picks then show how ${using ? 'the' : 'your'} best favourite compares, and ban ideas include whoever beats them.`),
+    h('p', {}, `Tap the brawlers ${using ? `${friendName()} likes` : 'you like'} to play. Ban ideas then include whoever beats them.`),
     h('div', { class: 'acts' }, top.length ? button(using ? 'Use their top 5 by trophies' : 'Use my top 5 by trophies', () => { setFavs(new Set(top)); favSheet(back); }, 'quiet') : null, favs.size ? button('Clear all', () => { setFavs(new Set()); favSheet(back); }, 'quiet') : null),
     h('div', { class: 'grid fav-grid' }, Object.keys(stats.overall).sort(byName).map(tile)));
 }
@@ -389,7 +453,7 @@ function compareSheet(a, b, back = null) {
     groups: [{ list: rest.map((x) => ({ value: x, text: pretty(x), art: () => face(x, { size: 32, lazy: true }) })) }] });
   const pick = (p) => button(`Pick ${p.name}`, () => { $('sheet').close(); take(p.slug); }, p.total >= (p === a ? b : a).total ? 'solid' : 'quiet');
   sheetFrom(back, `${a.name} or ${b.name}?`,
-    h('p', { class: 'lead-line' }, explainGap(a, b, friendName())),
+    h('p', { class: 'lead-line' }, explainGap(a, b, playerOf(a, s))),
     versusTable(a, b, s),
     h('div', { class: 'acts' }, pick(a), pick(b)),
     h('p', { class: 'swap-with' }, h('span', { 'aria-hidden': 'true' }, `Compare ${a.name} with`), other));
@@ -397,7 +461,7 @@ function compareSheet(a, b, back = null) {
 function mapSheet(map, back = null) {
   const again = () => mapSheet(map, back);
   const info = mapInfo(map), top = Object.entries(info.top).filter(([, s]) => s.games >= ENOUGH).sort((a, b) => b[1].wr - a[1].wr);
-  const start = isMine() && stats.maps[map] ? rankAll({ ...engineState(), map, side: 'first', seat: null, bans: [], allies: [], enemies: [] }).slice(0, 5) : [];
+  const start = (isMine() || isTeam()) && stats.maps[map] ? rankAll({ ...engineState(), ...(isTeam() ? blend(crewIds().map(person), brawlers) : {}), map, side: 'first', seat: null, bans: [], allies: [], enemies: [] }).slice(0, 5) : [];
   const note = h('textarea', { id: 'map-note', rows: 2, maxlength: NOTE, placeholder: 'A comp that works, who to ban, where to stand', on: { change: () => {
     notes = cleanNotes({ ...notes, [map]: note.value }, known.maps); store.set('notes', notes);
     if (!$('find')?.value) render(); // never wipe a half-typed name
@@ -405,13 +469,12 @@ function mapSheet(map, back = null) {
   sheetFrom(back, pretty(map), h('div', { class: 'mapsheet' }, mapPicture(map),
     h('div', {}, h('p', {}, pretty(info.mode)),
       h('label', { for: 'map-note', class: 'note-label' }, 'Your note for this map'), note,
-      start.length ? [h('h3', {}, `${whose('Your')} best brawlers here`), h('ul', { class: 'who-list' }, start.map((p) => h('li', {}, button([face(p.slug), h('span', {}, p.name), h('span', { class: `tile-score ${p.total >= 1 ? 'good' : p.total <= -1 ? 'poor' : ''}` }, pts(p.total))], () => brawlerSheet(p.slug, again), 'tile'))))] : null,
+      start.length ? [h('h3', {}, `${isTeam() ? "Your team's" : whose('Your')} best brawlers here`), h('ul', { class: 'who-list' }, start.map((p) => h('li', {}, button([face(p.slug), h('span', {}, p.name), isTeam() ? h('small', {}, nameFor(p.me.by)) : null, h('span', { class: `tile-score ${p.total >= 1 ? 'good' : p.total <= -1 ? 'poor' : ''}` }, pts(p.total))], () => brawlerSheet(p.slug, again), 'tile'))))] : null,
       h('h3', {}, `Highest win rates here (${ENOUGH}+ games)`),
-      !top.length ? h('p', { class: 'gist' }, stats.maps[map] ? 'Not enough games here yet. Until then, scores use win rates in this mode.' : "This map isn't in Ranked right now.") : null,
+      !top.length ? h('p', { class: 'gist' }, stats.maps[map] ? 'Not enough games here yet.' : "This map isn't in Ranked right now.") : null,
       h('ol', { class: 'tops' }, top.map(([b, s]) => h('li', {}, face(b, { size: 36 }), h('span', { class: 'who' }, pretty(b)), h('span', { class: 'score' }, `${s.wr.toFixed(1)}%`), h('span', { class: 'gist' }, `${s.games.toLocaleString('en-US')} games`)))),
       info.trios.length ? [h('h3', {}, 'Best trios here'),
-      h('ul', { class: 'trios' }, bestTrios(map).map((t) => h('li', {}, t.team.map((b) => face(b, { size: 36, label: true })), h('span', { class: 'score' }, `${t.wr.toFixed(0)}%`), h('span', { class: 'gist' }, `${t.games.toLocaleString('en-US')} games`)))),
-      h('p', { class: 'gist' }, 'Few games each, so take these lightly.')] : null,
+      h('ul', { class: 'trios' }, bestTrios(map).map((t) => h('li', {}, t.team.map((b) => face(b, { size: 36, label: true })), h('span', { class: 'score' }, `${t.wr.toFixed(0)}%`), h('span', { class: 'gist' }, `${t.games.toLocaleString('en-US')} games`))))] : null,
       stats.maps[map] ? button('Full tier list', () => tierSheet(map, again), 'quiet more') : null)));
 }
 let tierRole = null, tierMine = false, tierFull = true;
@@ -428,8 +491,7 @@ function bestList(slug) {
 // Under the maps, so the best brawlers right now are one glance away.
 function tierPreview() {
   return h('section', { class: 'home-tiers' },
-    h('div', { class: 'home-tiers-head' }, h('h2', {}, 'Tier list'), button('Full tier list', () => tierSheet('all'), 'quiet')),
-    h('p', { class: 'gist' }, LISTS.length ? `Average of ${LISTS.length} Ranked tier lists${rank ? ', for your rank' : ''}` : 'Strongest in Ranked'),
+    h('div', { class: 'home-tiers-head' }, h('h2', { class: 'sr' }, 'Tier list'), h('p', { class: 'gist' }, LISTS.length ? `Average of ${LISTS.length} Ranked tier lists${rank ? ', for your rank' : ''}` : 'Strongest in Ranked'), button('Full tier list', () => tierSheet('all'), 'quiet')),
     tiers('all', rank || null).slice(0, 2).filter((t) => t.list.length).map((t) => h('div', { class: `tier tier-${t.name}` }, h('h3', {}, t.name), h('ul', {}, t.list.map((x) => tierTile(x, null))))));
 }
 function tierSheet(map = stats.maps[draft.map] ? draft.map : 'all', back = null) {
@@ -463,8 +525,17 @@ function tierSheet(map = stats.maps[draft.map] ? draft.map : 'all', back = null)
     none,
     all.slice(0, -1).map(row),
     h('details', { class: 'weak' }, h('summary', {}, `D tier, ${weak.list.filter((x) => show(x.slug)).length} brawlers`), row(weak)),
-    h('p', { class: 'gist' }, map !== 'all' ? ['Ranked by how each brawler does there, from ', h('a', { href: 'https://brawlzone.net/ranked', target: '_blank', rel: 'noopener' }, 'BrawlZone'), ...(stats.here ? [' and ', h('a', { href: stats.here.from.url, target: '_blank', rel: 'noopener' }, stats.here.from.name)] : []), '. Brawlers few people play count for less.']
-      : LISTS.length ? ['The average of ', ...LISTS.flatMap((l, i) => [i ? (i === LISTS.length - 1 ? ' and ' : ', ') : '', h('a', { href: l.url, target: '_blank', rel: 'noopener' }, l.name), l.weight > 1 ? ' (counts twice)' : null]), `, from Ranked games between ${shortDay(`${stats.lists.since}T12:00`)} and ${shortDay(stats.lists.at)}. Brawlers few people play count for less.`] : "Based on this site's own scores.", " It doesn't know who's banned or picked, so in a draft go by the suggestions."));
+    h('p', { class: 'gist' }, map !== 'all' ? ['Ranked by how each brawler does there, from ', h('a', { href: 'https://brawlzone.net/ranked', target: '_blank', rel: 'noopener' }, 'BrawlZone'), ...(stats.here ? [' and ', h('a', { href: stats.here.from.url, target: '_blank', rel: 'noopener' }, stats.here.from.name)] : []), '.']
+      : LISTS.length ? ['The average of ', ...LISTS.flatMap((l, i) => [i ? (i === LISTS.length - 1 ? ' and ' : ', ') : '', h('a', { href: l.url, target: '_blank', rel: 'noopener' }, l.name), l.weight > 1 ? ' (counts twice)' : null]), `, from Ranked games between ${shortDay(`${stats.lists.since}T12:00`)} and ${shortDay(stats.lists.at)}.`] : "Based on this site's own scores."));
+}
+// What owners choose, with the other option when it wins more.
+function buildTable(slug, mine) {
+  const b = buildFor(slug, mine);
+  if (!b) return null;
+  const one = (name, x) => h('div', {}, h('dt', {}, name), h('dd', {}, h('strong', {}, x.name), h('span', { class: 'gist' }, `${x.share}% buy it first${x.rival ? `. ${x.rival.name} owners win ${x.rival.edge.toFixed(0)} points more` : ''}`)));
+  return h('section', {}, h('h3', {}, 'Build'), h('dl', { class: 'build-list' }, one('Star Power', b.sp), one('Gadget', b.gadget),
+    h('div', {}, h('dt', {}, 'Gears'), h('dd', {}, h('strong', {}, listNames(b.gears.map((g) => g.name))), h('span', { class: 'gist' }, `${b.gears.map((g) => `${g.share}%`).join(' and ')} of owners have them`)))),
+    b.missing.length ? h('p', { class: 'lacks' }, `${friendName() ?? 'You'} ${using ? "doesn't" : "don't"} have ${listNames(b.missing)} yet.`) : null);
 }
 function brawlerSheet(slug, back = null) {
   const again = () => brawlerSheet(slug, back);
@@ -478,15 +549,16 @@ function brawlerSheet(slug, back = null) {
   sheetFrom(back, pretty(slug),
     h('div', { class: 'about' }, face(slug, { size: 96 }), h('div', {},
       h('p', {}, h('strong', {}, ROLE_NAME[traits[slug].role] ?? 'New')),
-      traits[slug].conf === 0 ? h('p', { class: 'gist' }, "New here, so where there's no data yet its strengths are guessed from its class.") : null,
-      h('p', {}, all ? `${tierOf(slug)} tier overall. Wins ${all.wr.toFixed(1)}% of Ranked games. In ${all.pick.toFixed(1)}% of picks and banned in ${all.ban.toFixed(0)}% of drafts.` : 'Too new for Ranked stats.'),
-      mine ? h('p', { class: 'gist' }, `Yours is Power ${mine.power} with a best of ${mine.best.toLocaleString('en-US')} trophies.`) : null,
+      traits[slug].conf === 0 ? h('p', { class: 'gist' }, 'New, so some of its strengths are guessed from its class.') : null,
+      h('p', {}, all ? `${tierOf(slug)} tier. Wins ${all.wr.toFixed(1)}%, picked ${all.pick.toFixed(1)}%, banned ${all.ban.toFixed(0)}%.` : 'Too new for Ranked stats.'),
+      mine ? h('p', { class: 'gist' }, `${friendName() ? `${friendName()}'s` : 'Yours'} is Power ${mine.power}, best ${mine.best.toLocaleString('en-US')} trophies.`) : null,
       all ? button(favs.has(slug) ? '★ Favourite' : 'Add to favourites', () => { const next = new Set(favs); if (!next.delete(slug)) next.add(slug); setFavs(next); again(); }, `quiet ${favs.has(slug) ? 'is-fav' : ''}`, { 'aria-pressed': String(favs.has(slug)) }) : null)),
     all ? bestList(slug) : null,
-    now ? h('section', { class: 'in-draft' }, h('h3', {}, 'In this draft'), h('p', { class: 'score' }, pts(now.total)), reasonList(now.reasons), h('div', { class: 'acts' }, button(`Pick ${pretty(slug)}`, () => { $('sheet').close(); take(slug); }, 'solid'), button('Explain the score', () => scoreSheet(now, null, again), 'quiet'), top ? button(`Compare with ${top.name}`, () => compareSheet(now, top, again), 'quiet') : null)) : null,
+    buildTable(slug, mine),
+    now ? h('section', { class: 'in-draft' }, h('h3', {}, 'In this draft'), h('p', { class: 'score' }, pts(now.total)), reasonList(now.reasons), h('div', { class: 'acts' }, button(`Pick ${pretty(slug)}`, () => { $('sheet').close(); take(slug); }, 'solid'), button('Why this score', () => scoreSheet(now, null, again), 'quiet'), top ? button(`Compare with ${top.name}`, () => compareSheet(now, top, again), 'quiet') : null)) : null,
     all ? h('section', {}, h('h3', {}, 'Best maps'), h('ul', { class: 'best-maps' }, bestMaps(slug, rank || null).map((m) => h('li', {}, button([mapPicture(m.map), h('span', {}, pretty(m.map))], () => mapSheet(m.map, again), 'map'))))) : null,
     group('Beats', duels(1)), group('Loses to', duels(-1)),
-    stats.counters?.since && all ? h('p', { class: 'gist dates' }, `Those are from Ranked games since ${shortDay(`${stats.counters.since}T12:00`)}. Team-mates can include trophy games.`) : null,
+    stats.counters?.since && all ? h('p', { class: 'gist dates' }, `From Ranked games since ${shortDay(`${stats.counters.since}T12:00`)}. Team-mates can include trophy games.`) : null,
     group('Good with', Object.fromEntries(Object.entries(b?.mates ?? {}).filter(([o, x]) => x.d > 0 && stats.overall[o]))));
 }
 let historyShow = 'all', lastGone = null;
@@ -515,14 +587,14 @@ function historySheet() {
   const line = (label, c) => (c.played ? h('div', {}, h('dt', {}, label), h('dd', {}, `${c.won} won, ${c.lost} lost`)) : null);
   const setting = (id, res) => { saveHistory(setResult(history, id, res)); historySheet(); render(); };
   openSheet('Your drafts',
-    !history.length ? h('p', {}, 'Finished drafts show up here. Mark each one won or lost, or connect your account and it happens by itself. Then you can see how often a better draft really wins for you.') : null,
+    !history.length ? h('p', {}, 'Finished drafts show up here. Mark each one won or lost, or connect your account and it happens by itself.') : null,
     r.all.played ? h('dl', { class: 'record' }, line('Overall', r.all), line('When your draft looked better', r.ahead), line('When theirs looked better', r.behind)) : null,
     lastGone ? h('p', { class: 'skipped' }, h('span', {}, `Deleted your ${pretty(lastGone.map)} draft.`), button('Undo', bringBack, 'quiet')) : null,
     r.all.played ? h('div', { class: 'roles', role: 'group', 'aria-label': 'Show drafts' }, [['all', 'All'], ['won', 'Won'], ['lost', 'Lost']].map(([k, label]) => button(label, () => { historyShow = k; historySheet(); }, 'role', { 'aria-pressed': String(historyShow === k) }))) : null,
     h('ul', { class: 'past' }, shown.map((x) => h('li', {},
       h('div', { class: 'past-head' }, h('strong', {}, pretty(x.map)), h('span', { class: 'gist' }, `${new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}${x.auto ? ', result from your battle log' : ''}`), h('span', { class: 'score' }, pts(x.edge))),
       teamsRow(x),
-      h('div', { class: 'past-acts' }, resultButtons(x, setting), openable(x) ? button('Open', () => reopen(x), 'quiet') : null, button('Delete', () => forget(x), 'quiet', { 'aria-label': `Delete your draft on ${pretty(x.map)}` }))))),
+      h('div', { class: 'past-acts' }, resultButtons(x, setting), openable(x) ? button('Open', () => reopen(x), 'quiet') : x.me && x.result ? button('Review', () => gameSheet({ won: 0, lost: 0, ...x }, historySheet), 'quiet') : null, button('Delete', () => forget(x), 'quiet', { 'aria-label': `Delete your draft on ${pretty(x.map)}` }))))),
     h('div', { class: 'acts' }, r.all.played ? button('Your stats', statsSheet, 'quiet') : null,
     history.length ? button('Delete all drafts', async () => { if (await ask('Delete all drafts?', `This deletes ${history.length === 1 ? 'your saved draft and its result' : `all ${history.length} saved drafts and their results`}. It can't be undone.`, 'Delete')) { store.set('history-since', Date.now()); lastGone = null; takeDown(history); saveHistory([]); historySheet(); render(); } }, 'quiet') : null));
 }
@@ -530,12 +602,11 @@ function statsSheet() {
   const b = breakdown(history);
   const list = (title, rows, pic, none) => h('section', {}, h('h3', {}, title), rows.length ? h('ul', { class: 'tally' }, rows.slice(0, 8).map((x) => h('li', {}, pic(x.slug), h('strong', {}, pretty(x.slug)), h('span', { class: 'score' }, `won ${x.won} of ${x.played}`)))) : h('p', { class: 'gist' }, none));
   sheetFrom(historySheet, 'Your stats',
-    h('p', { class: 'gist' }, 'A handful of games is mostly luck, so trust the ones with 10 or more.'),
     list('Maps', b.maps, (m) => mapPicture(m, 'small'), ''),
-    list('Playing as', b.you, (x) => face(x, { size: 40 }), 'Set which pick is yours in a draft, or connect your account, and this fills in.'),
-    list('Tough opponents', b.tough, (x) => face(x, { size: 40 }), "Nobody yet. This needs at least two games against a brawler."));
+    list('Playing as', b.you, (x) => face(x, { size: 40 }), 'Connect your account to fill this in.'),
+    list('Tough opponents', b.tough, (x) => face(x, { size: 40 }), 'Nobody yet.'));
 }
-const teamsRow = (x) => h('span', { class: 'past-teams' }, h('span', { class: 'pair-of ours' }, x.allies.map((b) => face(b, { size: 36, label: true, lazy: true }))), h('span', {}, 'vs'), h('span', { class: 'pair-of theirs' }, x.enemies.map((b) => face(b, { size: 36, label: true, lazy: true }))));
+const teamsRow = (x) => h('span', { class: 'past-teams' }, h('span', { class: 'pair-of ours' }, x.allies.map((b) => { const f = face(b, { size: 36, label: true, lazy: true }); if (b === x.me) f.classList.add('played'); return f; })), h('span', {}, 'vs'), h('span', { class: 'pair-of theirs' }, x.enemies.map((b) => face(b, { size: 36, label: true, lazy: true }))));
 const resultButtons = (x, act) => h('div', { class: 'result', role: 'group', 'aria-label': `Result on ${pretty(x.map)}` },
   button('Won', () => act(x.id, 'won'), `quiet ${x.result === 'won' ? 'won' : ''}`, { 'aria-pressed': String(x.result === 'won') }),
   button('Lost', () => act(x.id, 'lost'), `quiet ${x.result === 'lost' ? 'lost' : ''}`, { 'aria-pressed': String(x.result === 'lost') }));
@@ -546,6 +617,9 @@ function mapScreen() {
   const recent = [...new Set(history.map((x) => x.map))].filter((m) => stats.maps[m]).slice(0, 4);
   const today = form(history);
   const played = Object.fromEntries(breakdown(history).maps.map((x) => [x.slug, x]));
+  const list = [['maps', 'Maps'], account ? ['games', `${whose('Your')} games`] : null, ['feed', "Everyone's drafts"], ['tiers', 'Tier list']].filter(Boolean);
+  const tab = !practising && list.some(([k]) => k === homeTab) ? homeTab : 'maps';
+  const tabs = h('div', { class: 'tabs', role: 'group', 'aria-label': 'Show' }, list.map(([k, text]) => button(text, () => { homeTab = k; render(); scrollTo(0, 0); app.querySelector('.tabs [aria-pressed="true"]')?.focus({ preventScroll: true }); }, '', { 'aria-pressed': String(tab === k) })));
   const none = h('p', { class: 'note', role: 'status' });
   const modes = h('div', { class: 'modes' }, MODES.map((mode) => h('div', { class: `mode mode-${mode}` },
     h('h3', {}, pretty(mode)),
@@ -562,45 +636,59 @@ function mapScreen() {
   const find = h('input', { type: 'search', id: 'find-map', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'go', placeholder: 'Find a map or mode', 'aria-label': 'Find a map or mode',
     on: { input: narrow, keydown: (e) => { if (e.key !== 'Enter' || e.isComposing || !find.value.trim()) return; e.preventDefault(); const first = modes.querySelector('.mode:not([hidden]) .map:not([hidden])'); if (first) choose(first.dataset.map); } } });
   return h('section', { class: 'maps' },
-    h('div', { class: 'maps-head' }, h('h2', {}, practising ? 'Practice on which map?' : 'Which map is it?'),
+    practising ? null : tabs,
+    tab !== 'maps' ? null : h('div', { class: 'maps-head' }, h('h2', {}, practising ? 'Practice on which map?' : 'Which map is it?'),
       h('div', { class: 'maps-tools' }, practising
         ? [button('Random map', () => startPractice(), 'solid'), button('Cancel', () => { practising = false; render(); }, 'quiet')]
-        : [find, past.length ? button('Back to last draft', undo, 'quiet') : null, button('Practice draft', () => { practising = true; render(); }, 'quiet'), button('Tier list', () => tierSheet('all'), 'quiet narrow-only')])),
-    h('p', { class: 'fresh' }, today.won + today.lost ? h('strong', {}, `Today: ${today.won} won, ${today.lost} lost${today.run >= 3 ? `, ${today.run} ${today.last === 'won' ? 'wins' : 'losses'} in a row` : ''}. `) : null, freshness(stats)),
-    practising ? h('div', { class: 'lead' }, h('p', {}, forFriend() ? `Draft against bots from a random side and pick, with ${friendName()}'s brawlers.` : 'Draft against bots from a random side and pick.'),
+        : [find, past.length ? button('Last draft', undo, 'quiet') : null, button('Practice', () => { practising = true; render(); }, 'quiet')])),
+    tab === 'maps' && today.won + today.lost ? h('p', { class: 'today' }, `Today: ${today.won} won, ${today.lost} lost${today.run >= 3 ? `, ${today.run} ${today.last === 'won' ? 'wins' : 'losses'} in a row` : ''}`) : null,
+    practising ? h('div', { class: 'lead' }, h('p', {}, isTeam() ? 'Bots play the other team.' : 'Bots make the other five picks.'),
       friends.length ? null : button("Practice with a friend's account", () => friendSheet(), 'quiet')) : null,
-    recent.length ? h('div', { class: 'recent' }, h('h3', {}, 'Played lately'), recent.map((m) => button([mapPicture(m, 'small'), h('span', {}, pretty(m))], () => choose(m), 'quiet'))) : null,
-    none, modes,
-    practising ? null : feedPreview(),
-    practising ? null : tierPreview());
+    tab === 'maps' && recent.length ? h('div', { class: 'recent' }, h('h3', {}, 'Played lately'), recent.map((m) => button([mapPicture(m, 'small'), h('span', {}, pretty(m))], () => choose(m), 'quiet'))) : null,
+    ...(tab === 'games' ? [gamesPanel()] : tab === 'feed' ? [feedPreview()] : tab === 'tiers' ? [tierPreview()] : [none, modes, h('p', { class: 'fresh' }, freshness(stats))]));
 }
 
+// Who plays your team's first, second or third pick, if that's known: "You" or a friend's name.
+function playedBy(k) {
+  if (!isTeam()) return draft.seat !== null && seats(draft.side)[k] === draft.seat ? 'You' : null;
+  const id = byAt(draft, k); return id ? nameFor(id) : null;
+}
+// Everyone who could still take this pick, in order, then nobody in particular.
+const freeFor = (k) => [...crewIds(), ...(crewIds().length < CREW ? ['other'] : [])].filter((id) => ![0, 1, 2].some((i) => i !== k && byAt(draft, i) === id));
+function nextBy(k) { const l = [null, ...freeFor(k)]; return l[(l.indexOf(byAt(draft, k)) + 1) % l.length]; }
+function whoBar() {
+  const k = draft.allies.length, now = byAt(draft, k);
+  return h('div', { class: 'whos', role: 'group', 'aria-label': "Who's picking?" }, h('span', { 'aria-hidden': 'true' }, 'Pick for'),
+    [null, ...freeFor(k)].map((id) => button(id ? nameFor(id) : 'Anyone', () => { setBy(draft, k, id); showMore = false; store.set('draft', draft); render(); }, 'role', { 'aria-pressed': String(now === id) })));
+}
 function board() {
   const t = turn(draft), banning = draft.phase === 'bans';
   const mood = banning || t.done ? 'neutral' : t.mine ? 'mine' : 'theirs';
   const n = draft.allies.length + draft.enemies.length;
-  const solo = draft.seat !== null;
-  const title = banning ? (!draft.practice ? 'Enter the bans' : maxBans() === 1 ? 'Your ban' : 'Your three bans') : fixing ? `Swap out ${pretty(draft[fixing.team][fixing.i])}` : t.done ? 'Draft finished'
+  const solo = draft.seat !== null && !isTeam();
+  const title = banning ? (!draft.practice ? `Bans, ${draft.bans.length} of ${MAX_BANS}` : maxBans() === 1 ? 'Your ban' : `Your bans, ${draft.bans.length} of ${maxBans()}`) : fixing ? `Swap out ${pretty(draft[fixing.team][fixing.i])}` : t.done ? 'Draft finished'
     : botTurn() ? (t.mine ? 'Team-mate is picking' : "They're picking")
     : !t.mine ? (t.streak === 2 ? 'They pick two' : 'They pick')
+    : isTeam() && byAt(draft, draft.allies.length) ? (byAt(draft, draft.allies.length) === 'me' ? 'Your pick' : `${nameFor(byAt(draft, draft.allies.length))} picks`)
     : !solo ? (t.streak === 2 ? 'Your team picks two' : 'Your team picks')
     : mineNow() ? 'Your pick' : draft.seat === n + 1 && t.streak === 2 ? 'Team-mate picks, then you' : 'Team-mate picks';
   const slot = (who, i) => {
     const mine = (who === 'F') === (draft.side === 'first');
     const team = mine ? 'allies' : 'enemies', at = ORDER.slice(0, i).filter((x) => x === who).length;
-    const slug = draft[team][at], now = !banning && i === n, seat = mine && draft.seat === i;
+    const slug = draft[team][at], now = !banning && i === n, name = mine ? playedBy(at) : null, seat = name === 'You';
     const swap = fixing?.team === team && fixing.i === at;
-    const filled = slug ? [face(slug, { size: 96 }), h('b', { class: 'order', 'aria-hidden': 'true' }, seat ? 'You' : String(i + 1)), h('span', { class: 'name' }, pretty(slug))] : null;
-    const inside = slug && !draft.practice ? button(filled, () => { fixing = swap ? null : { team, i: at }; render(); }, '', { 'aria-label': `Pick ${i + 1}, ${seat ? 'you' : mine ? 'your team' : 'their team'}: ${pretty(slug)}. Swap it`, 'aria-pressed': String(swap), title: 'Entered wrong? Swap it' })
-      : slug ? h('span', { class: 'still' }, h('span', { class: 'sr' }, `Pick ${i + 1}, ${seat ? 'you' : mine ? 'your team' : 'their team'}: `), filled)
+    const filled = slug ? [face(slug, { size: 96 }), h('b', { class: 'order', 'aria-hidden': 'true' }, name ?? String(i + 1)), h('span', { class: 'name' }, pretty(slug))] : null, whoSays = name === 'You' ? 'you' : name ?? (mine ? 'your team' : 'their team');
+    const inside = slug && !draft.practice ? button(filled, () => { fixing = swap ? null : { team, i: at }; render(); }, '', { 'aria-label': `Pick ${i + 1}, ${whoSays}: ${pretty(slug)}. Swap it`, 'aria-pressed': String(swap), title: 'Entered wrong? Swap it' })
+      : slug ? h('span', { class: 'still' }, h('span', { class: 'sr' }, `Pick ${i + 1}, ${whoSays}: `), filled)
+      : mine && !banning && isTeam() ? button([String(i + 1), name ? h('small', {}, name) : null], () => { setBy(draft, at, nextBy(at)); store.set('draft', draft); render(); }, '', { 'aria-label': `Pick ${i + 1}: ${name ?? 'anyone'}. Change who picks`, title: 'Tap to change who picks' })
       : mine && !banning && !draft.practice ? button(seat ? 'You' : String(i + 1), () => { draft.seat = seat ? null : i; showMore = false; store.set('draft', draft); render(); }, '', { 'aria-label': seat ? `Pick ${i + 1} is yours. Unset it` : `Make pick ${i + 1} yours`, title: seat ? 'This is your pick' : 'Tap if this pick is yours' })
-      : [h('span', { class: 'sr' }, `Pick ${i + 1}, ${seat ? 'you' : mine ? 'your team' : 'their team'}`), h('span', { 'aria-hidden': 'true' }, seat ? 'You' : String(i + 1))];
+      : [h('span', { class: 'sr' }, `Pick ${i + 1}, ${whoSays}`), h('span', { 'aria-hidden': 'true' }, seat ? 'You' : String(i + 1))];
     return h('li', { class: `slot ${mine ? 'us' : 'them'}${slug ? ' full' : ''}${now ? ' now' : ''}${seat ? ' seat' : ''}${swap ? ' swap' : ''}`, 'aria-current': now ? 'step' : null }, inside);
   };
   const team = (mine) => h('div', { class: `team ${mine ? 'us' : 'them'}` }, h('h3', {}, mine ? 'Your team' : 'Their team'),
     h('ol', { class: 'slots' }, ORDER.map((who, i) => (((who === 'F') === (draft.side === 'first')) === mine ? slot(who, i) : null))));
   const swapTeams = () => {
-    change((d) => Object.assign(d, swapSides(d)));
+    change((d) => Object.assign(d, swapSides(d), { by: [] }));
     if (turn(draft).done && counts()) saveDraft();
     toast('Teams swapped');
   };
@@ -613,19 +701,18 @@ function board() {
         h('p', {}, `${draft.practice ? 'Practice on ' : ''}${pretty(draft.map)}, ${pretty(mapInfo(draft.map).mode)}${stats.maps[draft.map] ? '' : ' (not in Ranked right now)'}`),
         notes[draft.map] ? h('p', { class: 'my-note' }, h('strong', {}, 'Your note: '), notes[draft.map]) : null,
         !banning && n >= TELLING && !t.done && (!draft.practice || draft.hint) ? meter() : null),
-      h('div', { class: 'tools' },
+      h('div', { class: 'mid-row' }, h('div', { class: 'tools' },
         past.length ? button('Undo', undo, `ghost ${t.done && !banning ? '' : 'docked'}`) : null,
         future.length ? button('Redo', redo, 'ghost') : null,
-        !banning && !draft.practice ? button('Swap teams', swapTeams, 'ghost', { title: 'Teams the wrong way round? This swaps them' }) : null,
-        n && !draft.practice ? button('Share', share, 'ghost') : null,
-        button('New draft', () => newDraft(), 'ghost'))),
-      banning ? banTray() : [team(true), team(false)],
-      !banning && draft.bans.length ? h('p', { class: 'banned' }, 'Banned ', draft.bans.map((b) => face(b, { size: 32, label: true }))) : null));
+        button('New draft', () => newDraft(), 'ghost wide'),
+        more([!banning && !draft.practice ? ['Swap teams', swapTeams] : null, n && !draft.practice ? ['Share', share] : null, ['Map info', () => mapSheet(draft.map)], ['New draft', () => newDraft(), 'narrow']].filter(Boolean), 'ghost')),
+      !banning && draft.bans.length ? h('p', { class: 'banned' }, h('span', {}, 'Banned'), draft.bans.map((b) => face(b, { size: 32, label: true }))) : null)),
+      banning ? banTray() : [team(true), team(false)]));
 }
 
 function meter() {
   const e = project(engineState());
-  return h('p', { class: 'meter' }, h('strong', {}, `${Math.abs(e) < CLEAR ? 'About even so far' : e > 0 ? "You're ahead so far" : "They're ahead so far"} (${pts(e)})`), help('meter'));
+  return h('p', { class: 'meter' }, h('strong', {}, `${Math.abs(e) < CLEAR ? 'About even' : e > 0 ? "You're ahead" : "They're ahead"} (${pts(e)})`), help('meter'));
 }
 function banTray() {
   const choice = (name, value, on, text, act) => h('label', { class: 'side' },
@@ -640,8 +727,20 @@ function banTray() {
       return h('li', { class: b ? 'full' : '' }, b ? button([face(b), h('span', {}, pretty(b))], () => change((d) => d.bans.splice(i, 1)), '', { 'aria-label': `Remove ban on ${pretty(b)}` }) : null);
     })),
     h('fieldset', {}, h('legend', { class: 'sr' }, 'Who picks first?'), side('first', 'We pick first'), side('second', 'They pick first')),
-    h('fieldset', { class: 'seats' }, h('legend', {}, 'Which pick is yours?', help('seat')), seats(draft.side).map((i) => choice('seat', i, draft.seat === i, String(i + 1), () => { draft.seat = i; if (draft.practice) draft.bans = draft.bans.slice(0, maxBans()); })), choice('seat', 'all', draft.seat === null, 'All', () => { draft.seat = null; })),
-    button(draft.bans.length || draft.practice ? 'Start picks' : 'Start without bans', () => change((d) => { if (d.practice) d.bans.push(...botBans({ ...d, rank: rank || null }, MAX_BANS - Math.max(maxBans(d), d.bans.length))); else if (d.bans.length) { lastBans = [...d.bans]; store.set('last-bans', lastBans); } d.phase = 'picks'; }), 'go'));
+    isTeam() ? h('p', { class: 'crew-line' }, h('span', {}, `Team: ${listNames(crewIds().map(nameFor))}`), button('Change', crewSheet, 'quiet')) : h('fieldset', { class: 'seats' }, h('legend', {}, 'Your pick', help('seat')), seats(draft.side).map((i) => choice('seat', i, draft.seat === i, String(i + 1), () => { draft.seat = i; if (draft.practice) draft.bans = draft.bans.slice(0, maxBans()); })), choice('seat', 'all', draft.seat === null, 'All', () => { draft.seat = null; })),
+    button(draft.bans.length || draft.practice ? 'Start picks' : 'Start without bans', startPicks, 'go'));
+}
+function startPicks() {
+  change((d) => {
+    if (d.practice) d.bans.push(...botBans({ ...d, rank: rank || null }, MAX_BANS - Math.max(maxBans(d), d.bans.length)));
+    else if (d.bans.length) { lastBans = [...d.bans]; store.set('last-bans', lastBans); }
+    d.phase = 'picks';
+  });
+}
+// Opens or closes the list of every brawler on a phone.
+function show(on) {
+  finding = on; app.classList.toggle('finding', on);
+  if (on) $('find')?.focus({ preventScroll: true }); else $('dock-find').focus({ preventScroll: true });
 }
 
 function reasonList(reasons) {
@@ -658,65 +757,79 @@ function matchupFaces(slug) {
   return h('div', { class: 'vs' }, row('Beats', b?.strong, 'beats'), row('Loses to', b?.weak, 'loses'));
 }
 
-function pairText([a, b]) {
+const nameOfPlayer = (p) => (p.who === null ? 'You' : p === STRANGER ? 'Team-mate' : p.who);
+const buildText = (b) => `${b.sp.name}, ${b.gadget.name}, ${listNames(b.gears.map((g) => g.name))} gears`;
+// The star power, gadget and gears to use, and what's missing from the account it's for.
+function buildLine(p) {
+  const id = isTeam() ? p.me?.by : null, acc = isTeam() ? (id === 'me' ? account : friends.find((f) => f.account.tag === id)?.account) : isMine() ? account : null;
+  const b = buildFor(p.slug, acc?.brawlers[p.slug]);
+  return b ? h('p', { class: 'build' }, h('strong', {}, 'Build '), `${buildText(b)}. `, b.missing.length ? h('span', { class: 'lacks' }, `${(isTeam() ? p.me.who : friendName()) ?? 'You'} ${(isTeam() ? p.me.who : friendName()) ? "doesn't" : "don't"} have ${listNames(b.missing)}.`) : null) : null;
+}
+function pairText([a, b], by = null) {
+  if (by) { const say = (p, x) => `${nameOfPlayer(p)} ${p.who === null ? 'take' : 'takes'} ${pretty(x)}`; return `${say(by[0], a)}, ${by[1].who === null ? 'you take ' + pretty(b) : say(by[1], b)}`; }
   const n = draft.allies.length + draft.enemies.length;
   if (draft.seat === n) return `You take ${pretty(a)}, team-mate takes ${pretty(b)}`;
   if (draft.seat === n + 1) return `Team-mate takes ${pretty(a)}, you take ${pretty(b)}`;
   return `${pretty(a)} and ${pretty(b)}`;
 }
 function suggestions(ranking) {
-  const { picks, pair, ranked, mine } = ranking;
+  const { picks, ranked, mine } = ranking, team = isTeam();
+  let { pair } = ranking;
+  if (team && pair) {
+    const k = draft.allies.length, then = peopleFor(k + 1);
+    if (crewIds().length < CREW && !draft.by?.includes('other')) then.push(STRANGER);
+    pair = bestPair({ ...engineState(), skip: draft.skip }, peopleFor(k), then);
+  }
   ideas = picks.map((p) => p.slug);
   if (!picks.length && draft.skip?.length) return h('section', { class: 'suggest' }, h('h2', {}, 'You skipped everyone who was left'), h('div', { class: 'acts' }, button('Show skipped again', unskip, 'solid')));
-  if (!picks.length) return h('section', { class: 'suggest' }, h('h2', {}, `None of ${whose()} brawlers are left`), h('p', {}, `See the best picks in general, or tick more brawlers under ${using ? 'their' : 'your'} account.`), h('div', { class: 'acts' }, button('See in general', () => setView('all'), 'solid')));
+  if (!picks.length) return h('section', { class: 'suggest' }, h('h2', {}, `None of ${team ? "your team's" : whose()} brawlers are left`), h('p', {}, `See the best picks in general, or tick more brawlers under ${using ? 'their' : 'your'} account.`), h('div', { class: 'acts' }, button('See in general', () => setView('all'), 'solid')), team ? whoBar() : null);
   const [best, ...rest] = picks;
   const fav = mine && (isMine() || !hasMine()) ? ranked.find((p) => favs.has(p.slug)) : null, apart = fav && !picks.includes(fav) ? fav : null;
   const option = (p) => h('li', {},
     h('details', {},
-      h('summary', {}, face(p.slug, { size: 52 }), h('span', { class: 'who' }, p.name, star(p.slug)), h('span', { class: 'gist' }, p.reasons[0]), h('span', { class: 'score' }, pts(p.total)), whyTag()),
-      reasonList(p.reasons), matchupFaces(p.slug), h('div', { class: 'acts' }, button('Explain the score', () => scoreSheet(p), 'quiet'), button(`Compare with ${best.name}`, () => compareSheet(best, p), 'quiet'), button('Not this one', () => skip(p.slug), 'quiet'))),
+      h('summary', {}, face(p.slug, { size: 48 }), h('span', { class: 'who' }, p.name, star(p.slug), team && ranked.some((x) => x.me?.by !== p.me?.by) ? h('small', {}, nameFor(p.me.by)) : null), h('span', { class: 'gist' }, p.reasons[0]), h('span', { class: 'score' }, pts(p.total)), whyTag()),
+      reasonList(p.reasons), buildLine(p), matchupFaces(p.slug), h('div', { class: 'acts' }, button('Why this score', () => scoreSheet(p), 'quiet'), button(`Compare with ${best.name}`, () => compareSheet(best, p), 'quiet'), button('Skip', () => skip(p.slug), 'quiet'))),
     button(['Pick', keycap(p.slug)], () => take(p.slug), 'quiet', { 'aria-label': `Pick ${p.name}` }));
-  const parts = [['Map', best.parts.strength], ['Counters', best.parts.counter], ['Team-mates', best.parts.synergy + best.parts.team], ['Risk', best.parts.risk]];
-  if (me && mine && isMine()) parts.push([friendName() ?? 'You', best.parts.you]);
-  const label = !mine ? 'Best pick for your team-mate' : !hasMine() ? 'Best pick' : isMine() ? `Best pick for ${friendName() ?? 'you'}` : 'Best pick in general';
+  const label = team ? (best.me.by === 'other' ? 'Best pick for your team-mate' : `Best pick for ${best.me.by === 'me' ? 'you' : best.me.who}`) : !mine ? 'Best pick for your team-mate' : !hasMine() ? 'Best pick' : isMine() ? `Best pick for ${friendName() ?? 'you'}` : 'Best pick in general';
   return h('section', { class: 'suggest' },
+    team && turn(draft).mine ? whoBar() : null,
     h('article', { class: 'best' },
-      h('div', { class: 'best-head' }, button(face(best.slug, { size: 120 }), () => brawlerSheet(best.slug), 'portrait', { 'aria-label': `More about ${best.name}` }), h('div', {}, h('h2', {}, best.name, star(best.slug)), h('p', { class: 'whose' }, label)), h('span', { class: 'score' }, h('span', { class: 'sr' }, 'Score '), pts(best.total))),
-      reasonList(best.reasons),
-      h('div', { class: 'acts' }, button([`Pick ${best.name}`, keycap(best.slug)], () => take(best.slug), 'solid'), button('Explain the score', () => scoreSheet(best, ranked[1]), 'quiet'), button('Not this one', () => skip(best.slug), 'quiet', { title: 'Leave it out of the suggestions for this draft' })),
-      matchupFaces(best.slug),
-      h('dl', { class: 'parts' }, parts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, bar(v), h('span', {}, pts(v))))))),
-    draft.skip?.length ? h('p', { class: 'skipped' }, h('span', {}, `Skipping ${draft.skip.map(pretty).join(', ')} in this draft.`), button('Show again', unskip, 'quiet')) : null,
-    mine ? otherView(best) : null,
-    pair ? h('p', { class: 'pair' }, h('span', {}, 'Best two together', help('pair')), pair.picks.map((b) => face(b, { size: 36 })), h('strong', {}, pairText(pair.picks))) : null,
+      h('div', { class: 'best-head' }, button(face(best.slug, { size: 96 }), () => brawlerSheet(best.slug), 'portrait', { 'aria-label': `More about ${best.name}` }), h('div', {}, h('h2', {}, best.name, star(best.slug)), h('p', { class: 'whose' }, label)), h('span', { class: 'score' }, h('span', { class: 'sr' }, 'Score '), pts(best.total))),
+      reasonList(brief(best.reasons)),
+      buildLine(best),
+      h('div', { class: 'acts' }, button([`Pick ${best.name}`, keycap(best.slug)], () => take(best.slug), 'solid'), button('Why?', () => scoreSheet(best, ranked[1]), 'quiet'), button('Skip', () => skip(best.slug), 'quiet', { title: 'Leave it out of the suggestions for this draft' })),
+      matchupFaces(best.slug)),
+    draft.skip?.length ? h('p', { class: 'skipped' }, h('span', {}, `Skipping ${draft.skip.map(pretty).join(', ')}`), button('Show again', unskip, 'quiet')) : null,
+    pair ? h('p', { class: 'pair' }, h('span', {}, 'Best two together', help('pair')), pair.picks.map((b) => face(b, { size: 32 })), h('strong', {}, pairText(pair.picks, pair.by))) : null,
     apart ? [h('h3', {}, `${whose('Your')} best favourite, ${place(ranked.indexOf(apart) + 1)} overall`), h('ul', { class: 'others' }, option(apart))] : null,
     rest.length ? h('h3', {}, 'Also good') : null,
     h('ul', { class: 'others' }, rest.map(option)),
+    mine ? otherView(best) : null,
     ranked.length > 5 ? button(showMore ? 'Show fewer' : 'Show 10 more', () => { showMore = !showMore; render(); }, 'quiet more') : null);
+}
+// The three reasons that matter most, but never without the main warning.
+function brief(reasons, count = 3) {
+  const bad = reasons.find((r) => /^(Warning|Risk): /.test(r)), top = reasons.slice(0, count);
+  return !bad || top.includes(bad) ? top : [...top.slice(0, -1), bad];
 }
 
 const skip = (slug) => change((d) => { d.skip = [...(d.skip ?? []), slug]; });
 const unskip = () => change((d) => { d.skip = []; });
 // What the other side of the switch would say, when it's someone else.
 function otherView(best) {
-  if (!hasMine()) return null;
-  const top = rankAll({ ...engineState(!isMine()), skip: draft.skip })[0];
+  if (!hasMine() && !isTeam()) return null;
+  const general = lensNow() !== 'all', top = rankAll({ ...engineState(general ? 'all' : 'me'), skip: draft.skip })[0];
   if (!top || top.slug === best.slug) return null;
   const missing = isMine() && owned.size && !owned.has(top.slug);
   return h('p', { class: 'other-view' }, face(top.slug, { size: 36 }),
-    h('span', {}, isMine() ? 'In general it would be ' : using ? `For ${friendName()} it would be ` : 'For your account it would be ', h('strong', {}, top.name), ` (${pts(top.total)})`, missing ? `, who isn't in ${whose()} brawlers` : ''),
-    button(isMine() ? 'See in general' : using ? `See ${friendName()}'s` : 'See mine', () => setView(isMine() ? 'all' : 'me'), 'quiet'));
+    h('span', {}, general ? 'In general: ' : using ? `For ${friendName()}: ` : 'For you: ', h('strong', {}, top.name), ` (${pts(top.total)})`, missing ? `, not in ${whose()} brawlers` : ''),
+    button(general ? 'See in general' : using ? `See ${friendName()}'s` : 'See mine', () => setView(general ? 'all' : 'me'), 'quiet'));
 }
 const keycap = (slug) => { const i = ideas.indexOf(slug); return !touch && i >= 0 && i < KEYS ? h('kbd', { 'aria-hidden': 'true' }, String(i + 1)) : null; };
 const whyTag = () => h('span', { class: 'why-tag' }, 'Why?');
-function guess() {
-  return h('section', { class: 'suggest' }, h('h2', { class: 'plain' }, 'Who would you pick?'),
-    h('p', {}, 'Choose from the list. You\'ll see how it compares at the end.'),
-    button('Show suggestions', () => { draft.hint = true; store.set('draft', draft); render(); }, 'quiet more'));
-}
 function banIdeas() {
   const list = suggestBans(engineState());
-  const shield = protect(), kind = `${whose()} ${favs.size ? 'favourites' : 'best brawlers'}`;
+  const shield = protect(), kind = isTeam() ? "your team's best brawlers" : `${whose()} ${favs.size ? 'favourites' : 'best brawlers'}`;
   const bad = new Map((shield.size ? guard(engineState(), shield, 8) : []).map((x) => [x.slug, x]));
   const risky = [...bad.values()].filter((x) => !list.some((b) => b.slug === x.slug)).slice(0, 2);
   const full = draft.bans.length >= maxBans();
@@ -724,10 +837,10 @@ function banIdeas() {
   const beaten = using || (hasMine() && !isMine()) ? [] : breakdown(history).tough.filter((x) => stats.overall[x.slug] && !draft.bans.includes(x.slug)).slice(0, 2);
   return h('section', { class: 'suggest' },
     !draft.bans.length && lastBans.length && !draft.practice ? h('p', { class: 'last-bans' }, button(['Same bans as last time', h('span', { class: 'faces' }, lastBans.map((b) => face(b, { size: 28, label: true })))], () => takeMany(lastBans), 'quiet')) : null,
-    titled(h('h2', { class: 'plain' }, 'Worth banning here'), 'bans'),
+    titled(h('h2', { class: 'plain' }, 'Who to ban'), 'bans'),
     h('ul', { class: 'others' }, list.map((b) => h('li', {},
       h('details', {}, h('summary', { class: 'no-score' }, face(b.slug, { size: 52 }), h('span', { class: 'who' }, b.name),
-        h('span', { class: 'gist' }, `${b.str.top ? `Wins ${b.str.top.wr.toFixed(1)}% on this map` : 'Strong in this mode'}, banned in ${b.str.ban.toFixed(0)}% of drafts`), whyTag()),
+        h('span', { class: 'gist' }, `${b.str.top ? `Wins ${b.str.top.wr.toFixed(1)}% here` : 'Strong in this mode'}, banned ${b.str.ban.toFixed(0)}%`), whyTag()),
         partList(explainBan(b, engineState())), bad.has(b.slug) ? h('p', { class: 'also' }, `★ Also beats ${bad.get(b.slug).beats.map((x) => pretty(x.slug)).join(', ')} from ${kind}.`) : null),
       button(['Ban', keycap(b.slug)], () => take(b.slug), 'quiet', { 'aria-label': `Ban ${b.name}`, disabled: full })))),
     risky.length ? [h('h3', {}, `To protect ${kind}`), h('ul', { class: 'others' }, risky.map((x) => h('li', {},
@@ -746,14 +859,15 @@ function theirIdeas() {
   const list = rankAll({ ...flip(draft), rank: rank || null }).slice(0, 6);
   ideas = list.map((p) => p.slug);
   return h('section', { class: 'likely' },
-    titled(h('h2', { class: 'plain' }, 'Their best picks right now'), 'theirs'),
+    titled(h('h2', { class: 'plain' }, 'They might pick'), 'theirs'),
     h('ul', {}, list.map((p) => h('li', {}, button([face(p.slug, { size: 56 }), h('span', {}, p.name)], () => take(p.slug), 'tile', { 'aria-label': `They picked ${p.name}` })))),
-    button('Why these?', () => openSheet('Why they might pick these', h('ul', { class: 'their-why' }, list.map((p) => h('li', {}, face(p.slug), h('div', {}, h('strong', {}, p.name), theirReasons(p).slice(0, 3).map((r) => h('p', {}, r))))))), 'quiet more'));
+    button('Why these?', () => openSheet('Why these?', h('ul', { class: 'their-why' }, list.map((p) => h('li', {}, face(p.slug), h('div', {}, h('strong', {}, p.name), theirReasons(p).slice(0, 3).map((r) => h('p', {}, r))))))), 'quiet more'));
 }
 
-function picker(ranking = null) {
+// tucked: on a phone it stays out of the way until you ask for it.
+function picker(ranking = null, tucked = true) {
   const banning = draft.phase === 'bans', t = turn(draft);
-  const gone = taken();
+  const gone = taken(), blind = draft.practice && !draft.hint && !banning && t.mine; // in practice you choose first, without help
   const full = banning && draft.bans.length >= maxBans();
   const scores = ranking && !fixing ? new Map(ranking.ranked.map((p) => [p.slug, p.total])) : null;
   const names = brawlers.filter((b) => !gone.has(b)).sort(byName);
@@ -771,15 +885,15 @@ function picker(ranking = null) {
   const room = () => (banning ? maxBans() - draft.bans.length : 6 - draft.allies.length - draft.enemies.length);
   const draw = () => {
     const q = input.value.trim(), list = matches(q);
-    grid.replaceChildren(...list.map((b, i) => button([face(b, { size: 48, lazy: i > 30 }), star(b), h('span', {}, pretty(b)), scores?.has(b) ? h('span', { class: `tile-score ${scores.get(b) >= 1 ? 'good' : scores.get(b) <= -1 ? 'poor' : ''}` }, pts(scores.get(b))) : null], () => (looking ? brawlerSheet(b) : take(b)), `tile${q && !i ? ' first' : ''}`, { disabled: full && !looking })));
+    grid.replaceChildren(...list.map((b, i) => button([face(b, { size: 48, lazy: i > 30 }), star(b), h('span', {}, pretty(b)), scores?.has(b) ? h('span', { class: `tile-score ${scores.get(b) >= 1 ? 'good' : scores.get(b) <= -1 ? 'poor' : ''}` }, pts(scores.get(b))) : null], () => (looking ? brawlerSheet(b) : take(b)), `tile${q && !i ? ' first' : ''}`, { disabled: full && !looking, 'data-b': b })));
     const hit = findBrawler(q).slug;
     if (several(q)) {
       const { unknown } = findSeveral(q, free), fit = list.slice(0, room());
       note.textContent = `${fit.length ? `${touch ? 'Done' : 'Enter'} adds ${fit.map(pretty).join(', ')}` : ''}${unknown.length ? `${fit.length ? '. ' : ''}Not found or already taken: ${unknown.join(', ')}` : ''}`;
-    } else note.textContent = list.length ? (looking ? 'Tap anyone to see their info' : touch || full ? '' : q ? `Enter takes ${pretty(list[0])}` : ideas.length > 1 && !fixing ? `Keys 1 to ${Math.min(ideas.length, KEYS)} take the suggestions` : '') : hit && gone.has(hit) ? `${pretty(hit)} is already banned or picked` : `No brawler matches "${q}"`;
+    } else note.textContent = list.length ? (looking ? 'Tap anyone to see their info' : touch || (full && !banning) ? '' : banning && !q && (full || draft.bans.length) ? 'Enter starts the picks' : full ? '' : q ? `Enter takes ${pretty(list[0])}` : ideas.length > 1 && !fixing ? `Keys 1 to ${Math.min(ideas.length, KEYS)} take the suggestions` : '') : hit && gone.has(hit) ? `${pretty(hit)} is already banned or picked` : `No brawler matches "${q}"`;
   };
-  const input = h('input', { type: 'search', id: 'find', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done', placeholder: full || fixing || (draft.practice && !banning) ? 'Type a few letters' : 'Type a name, or several with commas', disabled: full,
-    on: { input: draw, keydown: (e) => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); const l = matches(input.value.trim()); if (several(input.value)) { if (l.length) takeMany(l); } else if (input.value.trim() && l.length) { if (looking) brawlerSheet(l[0]); else take(l[0]); } } } });
+  const input = h('input', { type: 'search', id: 'find', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done', placeholder: fixing || full || (draft.practice && !banning) ? 'Type a name' : 'Type a name, or several with commas', readonly: full,
+    on: { input: draw, keydown: (e) => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); if (!input.value.trim() && banning && !e.repeat) { startPicks(); return; } const l = matches(input.value.trim()); if (several(input.value)) { if (l.length) takeMany(l); } else if (input.value.trim() && l.length) { if (looking) brawlerSheet(l[0]); else take(l[0]); } } } });
   const info = button('Info', () => { looking = !looking; info.setAttribute('aria-pressed', String(looking)); draw(); }, 'role info', { 'aria-pressed': String(looking), title: 'Look someone up without picking them' });
   const sort = scores ? button('Best first', () => { sortBest = !sortBest; store.set('sort', sortBest ? 'best' : 'name'); sort.setAttribute('aria-pressed', String(sortBest)); order(); draw(); }, 'role', { 'aria-pressed': String(sortBest), title: 'Sort by score instead of by name' }) : null;
   const roles = h('div', { class: 'roles', role: 'group', 'aria-label': 'Show one class' }, ROLES.map(([k, label]) => button(label, (e) => {
@@ -789,8 +903,8 @@ function picker(ranking = null) {
     input.value = ''; draw();
   }, 'role', { 'aria-pressed': String(role === k), disabled: full })));
   draw();
-  const label = fixing ? `Who was it instead of ${pretty(draft[fixing.team][fixing.i])}?` : full ? (!draft.practice ? 'All six bans are in' : maxBans() === 1 ? 'Your ban is in' : 'Your three bans are in') : banning ? 'Add a ban' : t.mine ? (draft.practice && !draft.hint ? 'Make your pick' : mineNow() ? 'Picked someone else?' : 'Who did they pick?') : 'Who did they pick?';
-  return h('section', { class: 'picker' }, h('div', { class: 'picker-head' }, h('label', { for: 'find' }, label), h('div', { class: 'picker-tools' }, sort, info)), fixing ? button('Keep it', () => { fixing = null; render(); }, 'quiet') : null, input, note, roles, grid);
+  const label = fixing ? `Who was it instead of ${pretty(draft[fixing.team][fixing.i])}?` : full ? (!draft.practice ? 'All six bans are in' : maxBans() === 1 ? 'Your ban is in' : 'Your three bans are in') : banning ? 'Add a ban' : t.mine ? (blind ? 'Who would you pick?' : mineNow() ? 'Picked someone else?' : 'Who did they pick?') : 'Who did they pick?';
+  return h('section', { class: `picker ${tucked ? 'tucked' : ''}` }, h('div', { class: 'picker-head' }, h('label', { for: 'find' }, label), h('div', { class: 'picker-tools' }, blind ? button('Show suggestions', () => { draft.hint = true; store.set('draft', draft); render(); }, 'role') : null, sort, info, tucked ? button('Close', () => show(false), 'role shut') : null)), fixing ? button('Keep it', () => { fixing = null; render(); }, 'quiet') : null, input, note, roles, grid);
 }
 
 const place = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
@@ -798,26 +912,60 @@ function reviewPanel() {
   const list = review(engineState()), solo = list.filter((x) => x.mine), judged = solo.length ? solo : list;
   const near = judged.filter((x) => x.gap <= NEAR).length;
   const sum = solo.length ? { 'Best pick': 'You found the best pick', Great: 'Your pick was close to the best', Good: 'Your pick was good, with better around', Okay: 'Your pick was okay, with better around', Costly: 'Your pick cost your team a lot' }[solo[0].word]
-    : `${near} of your 3 picks ${near === 1 ? 'was' : 'were'} close to the best`;
+    : near === 3 ? 'All three picks were close to the best' : `${near || 'None'} of your 3 picks ${near === 1 ? 'was' : 'were'} close to the best`;
   const shown = draft.practice ? [...solo, ...list.filter((x) => !x.mine)] : list; // in practice your own pick comes first
   return h('div', { class: 'review' }, titled(h('h3', {}, sum), 'review'), shown.map((x) => h('details', { open: x.mine && solo.length > 0 },
     h('summary', {}, face(x.slug, { size: 52 }), h('div', {},
-      h('p', {}, h('strong', {}, x.mine && solo.length ? `You (${pretty(x.slug)})` : pretty(x.slug)), ' ', h('span', { class: `mark ${x.gap <= NEAR ? 'good' : x.gap > 5 ? 'poor' : ''}` }, x.word)),
+      h('p', {}, h('strong', {}, playedBy(draft.allies.indexOf(x.slug)) ? `${playedBy(draft.allies.indexOf(x.slug))} (${pretty(x.slug)})` : pretty(x.slug)), ' ', h('span', { class: `mark ${x.gap <= NEAR ? 'good' : x.gap > 5 ? 'poor' : ''}` }, x.word)),
       h('p', { class: 'gist' }, x.place === 1 ? `Best of ${x.of} brawlers` : `${place(x.place)} best of ${x.of}, ${x.gap.toFixed(1)} behind ${pretty(x.best)}`)), whyTag()),
     pickReview(x))));
 }
 // One pick in full: what was good and bad about it, the best picks at that moment, and how it compares with the top one.
-function pickReview(x) {
-  const best = x.top[0], { good, bad } = explainChoice(x.pick, best, draft.map, x.later);
+function pickReview(x, title = 'Best picks at that point') {
+  const best = x.top[0], { good, bad } = explainChoice(x.pick, best, x.then.map, x.later);
   const points = (title, list, cls) => (list.length ? h('div', { class: cls }, h('h4', {}, title), h('ul', {}, list.map((t) => h('li', {}, t)))) : null);
   const row = (p, n) => h('li', { class: p.slug === x.slug ? 'picked' : '' }, h('details', {},
     h('summary', {}, h('span', { class: 'nth' }, String(n)), face(p.slug, { size: 40 }), h('span', { class: 'who' }, p.name, p.slug === x.slug ? h('small', {}, x.mine ? 'Your pick' : 'Picked') : null), h('span', { class: 'score' }, pts(p.total)), whyTag()),
     partList(explainPick(p, x.then))));
   return h('div', { class: 'pick-review' },
     h('div', { class: 'points' }, points('Good', good, 'pros'), points('Bad', bad, 'cons')),
-    h('h4', {}, 'Best picks at that point'),
+    h('h4', {}, title),
     h('ol', { class: 'best-list' }, x.top.map((p, i) => row(p, i + 1)), x.top.some((p) => p.slug === x.slug) ? null : row(x.pick, x.place)),
     x.place > 1 ? [h('h4', {}, `${x.pick.name} against ${best.name}`), versusTable(x.pick, best, x.then)] : null);
+}
+
+// ---------- your last Ranked games ----------
+const viewed = new Map(); // game -> how the pick fitted, until the account or rank changes
+function playedGames() {
+  if (!account) return [];
+  const key = `${account.tag} ${account.at} ${rank} ${owned.size}`;
+  if (viewed.key !== key) { viewed.clear(); viewed.key = key; }
+  return matches(battles).filter((g) => g.result).reverse().slice(0, 30);
+}
+function viewOf(game) {
+  if (!viewed.has(game.at)) viewed.set(game.at, hindsight(game, { owned: owned.size ? owned : null, me, rank: rank || null, who: friendName() }));
+  return viewed.get(game.at);
+}
+const fitMark = (v) => h('span', { class: `mark ${['Great', 'Good'].includes(v.word) ? 'good' : v.word === 'Poor' ? 'poor' : ''}` }, `${v.word} pick`);
+const scoreOf = (g) => `${g.result === 'won' ? 'Won' : 'Lost'}${g.won + g.lost > 1 ? ` ${g.won}–${g.lost}` : ''}`;
+const gameRow = (g, back) => h('li', {}, button([h('strong', {}, pretty(g.map)), h('span', { class: `won-by ${g.result === 'won' ? 'us' : 'them'}` }, scoreOf(g)), h('span', { class: 'gist' }, ago(g.at)), fitMark(viewOf(g)), teamsRow(g)], () => gameSheet(g, back), 'feed-card game-card'));
+function gamesPanel() {
+  const list = playedGames(), all = list.map((game) => ({ game, view: viewOf(game) })), l = lessons(all), of = (c) => `${c.won} of ${c.played}`;
+  if (!list.length) return h('p', { class: 'note' }, 'No Ranked games in the battle log yet.');
+  return h('section', { class: 'games' },
+    list.length < 4 ? null : h('div', { class: 'sum-up' },
+      h('dl', { class: 'record' }, l.fit.played ? h('div', {}, h('dt', {}, 'Won with a good pick'), h('dd', {}, of(l.fit))) : null, l.rest.played ? h('div', {}, h('dt', {}, 'Won with a worse pick'), h('dd', {}, of(l.rest))) : null),
+      l.often.length ? h('div', { class: 'often' }, h('p', {}, 'Often a better choice'), h('ul', {}, l.often.map((x) => h('li', {}, button([face(x.slug, { size: 36 }), h('span', {}, pretty(x.slug), h('small', {}, `${x.times} games`))], () => brawlerSheet(x.slug), ''))))) : null),
+    h('ul', { class: 'feed' }, list.map((g) => gameRow(g, null))));
+}
+function gameSheet(g, back = null) {
+  const v = viewOf(g), c = compare({ map: g.map, allies: g.allies, enemies: g.enemies, bans: [], rank: rank || null });
+  sheetFrom(back, `${pretty(g.map)}, ${scoreOf(g).toLowerCase()}`,
+    teamsRow(g),
+    h('p', { class: 'lead-line' }, `${Math.abs(c.edge) < CLEAR ? 'The drafts were about even' : c.edge > 0 ? 'Your team had the better draft' : 'They had the better draft'} (${pts(c.edge)}).`),
+    h('div', { class: 'review' }, h('h3', {}, `${friendName() ?? 'You'} played ${pretty(g.me)}: ${v.place === 1 ? 'best' : `${place(v.place)} best`} of ${v.of}`),
+      pickReview(v, 'Best into that exact game'),
+      h('p', { class: 'gist' }, "The battle log doesn't show bans, so some of these may have been banned.")));
 }
 
 // Who each of yours should look for and stay away from, from the same numbers as the table below it.
@@ -825,8 +973,8 @@ function gamePlan() {
   const rows = draft.allies.map((a, i) => {
     const vs = draft.enemies.map((e) => ({ e, d: versus(a, e, draft.map).d })).sort((x, y) => y.d - x.d);
     const go = vs[0].d > 1 ? vs[0].e : null, avoid = vs[2].d < -1 ? vs[2].e : null;
-    const text = [go && `go for ${pretty(go)}`, avoid && `stay away from ${pretty(avoid)}`].filter(Boolean).join(', ') || 'no big wins or losses here';
-    return h('li', {}, face(a), h('span', {}, h('strong', {}, seats(draft.side)[i] === draft.seat ? `You (${pretty(a)})` : pretty(a)), `: ${text}`));
+    const text = [go && `go for ${pretty(go)}`, avoid && `stay away from ${pretty(avoid)}`].filter(Boolean).join(', ') || 'even matchups';
+    return h('li', {}, face(a), h('span', {}, h('strong', {}, playedBy(i) ? `${playedBy(i)} (${pretty(a)})` : pretty(a)), `: ${text}`));
   });
   return h('div', { class: 'plan' }, h('h3', {}, 'Game plan'), h('ul', {}, rows));
 }
@@ -843,12 +991,12 @@ function finish() {
     h('p', {}, `Score ${pts(c.edge)}`),
     draft.practice ? null : h('div', { class: 'outcome' }, h('h3', {}, 'How did the match go?'),
       h('div', { class: 'outcome-row' }, resultButtons(saved, mark), account && !using && !saved.result ? button('Check my battles', () => sync({ ask: true }), 'quiet') : null),
-      h('p', { class: 'gist' }, saved.auto ? 'Filled in from your battle log.' : forFriend() && !history.includes(saved) ? `This one is for ${friendName()}, so it isn't in your history. Mark a result to add it.` : account && !using && !saved.result ? 'Or play the match and come back, and this fills in by itself.' : ''),
+      h('p', { class: 'gist' }, saved.auto ? 'From your battle log.' : forFriend() && !history.includes(saved) ? `Not in your history, because it's for ${friendName()}. Mark a result to add it.` : account && !using && !saved.result ? 'This fills in by itself after the match.' : ''),
       draft.shared || !history.includes(saved) ? null : h('p', { class: 'shared-note' }, h('span', {}, saved.pub ? "It's in everyone's drafts, without your name." : 'Only you can see this draft.'), button(saved.pub ? 'Take it down' : 'Show it to everyone', () => shareOne(saved, !saved.pub), 'quiet'))),
     reviewPanel()),
     h('div', { class: 'finish-side' },
     gamePlan(),
-    titled(h('h3', { id: 'vs-title', class: 'vs-title' }, 'How each of yours does against each of theirs'), 'duels'),
+    titled(h('h3', { id: 'vs-title', class: 'vs-title' }, 'Matchups'), 'duels'),
     h('div', { class: 'scroll' }, h('table', { 'aria-labelledby': 'vs-title' },
       h('thead', {}, h('tr', {}, h('td', {}), draft.enemies.map((e) => h('th', { scope: 'col' }, face(e), h('span', {}, pretty(e)))))),
       h('tbody', {}, draft.allies.map((a) => h('tr', {}, h('th', { scope: 'row' }, face(a), h('span', {}, pretty(a))), draft.enemies.map((e) => {
@@ -866,27 +1014,30 @@ function render() {
   ideas = [];
   keepAwake();
   runBots();
-  drawLens();
+  const typing = document.activeElement?.id === 'find';
+  app.classList.toggle('finding', finding);
   {
     const t = turn(draft), live = draft.phase !== 'map' && !(draft.phase === 'picks' && t.done);
     const edge = live || draft.phase === 'map' ? 0 : compare(engineState()).edge;
     // Which way the board leans: to whoever is picking, and at the end to whoever drafted better.
     app.dataset.turn = draft.phase !== 'picks' ? 'none' : live ? (t.mine ? 'mine' : 'theirs') : Math.abs(edge) < CLEAR ? 'even' : edge > 0 ? 'ahead' : 'behind';
-    $('dock').hidden = !live || botTurn(); $('dock-undo').disabled = !past.length;
+    document.body.dataset.phase = draft.phase === 'map' ? 'map' : live ? 'live' : 'done';
+    drawLens();
+    $('dock').hidden = !live || botTurn() || !!fixing; $('dock-undo').disabled = !past.length;
   }
   if (draft.phase === 'map') { app.replaceChildren(mapScreen()); return; }
   const t = turn(draft);
-  if (draft.phase === 'picks' && t.done) { app.replaceChildren(board(), h('div', { class: 'work single' }, fixing ? picker() : finish())); return; }
-  const banning = draft.phase === 'bans', theirs = !banning && !t.mine;
+  if (draft.phase === 'picks' && t.done) { app.replaceChildren(board(), h('div', { class: 'work single' }, fixing ? picker(null, false) : finish())); return; }
+  const banning = draft.phase === 'bans';
   if (botTurn()) { app.replaceChildren(board(), h('div', { class: 'work single waiting' }, h('p', {}, t.mine ? 'Your team-mate is choosing.' : 'The other team is choosing.'))); return; }
-  if (fixing) app.replaceChildren(board(), h('div', { class: 'work single' }, picker()));
+  if (fixing) app.replaceChildren(board(), h('div', { class: 'work single' }, picker(null, false)));
   else {
     const ranking = !banning && t.mine ? suggest({ ...engineState(), skip: draft.skip }, showMore ? 15 : 5) : null;
     const blind = ranking && draft.practice && !draft.hint;
-    const left = banning ? banIdeas() : blind ? guess() : ranking ? suggestions(ranking) : theirIdeas();
-    app.replaceChildren(board(), h('div', { class: `work ${theirs ? 'single' : ''} ${banning ? 'banning' : ''}` }, left, picker(blind ? null : ranking)));
+    const left = banning ? banIdeas() : blind ? null : ranking ? suggestions(ranking) : theirIdeas();
+    app.replaceChildren(board(), h('div', { class: `work ${blind ? 'single' : ''} ${banning ? 'banning' : ''}` }, left, picker(blind ? null : ranking, !blind)));
   }
-  if (!touch) $('find')?.focus({ preventScroll: true });
+  if (!touch || (typing && finding)) $('find')?.focus({ preventScroll: true });
 }
 
 // Phones dim the screen while you wait for the other team, so hold it awake during a draft.
@@ -952,6 +1103,22 @@ function disconnect() {
   account = null; battles = []; me = null;
   savePerson(); dropImported(); ownLabel(); render();
 }
+// A person with newer data: new Power 11 brawlers get ticked, ticks they removed stay off.
+function updated(p, raw) {
+  const next = { ...readAccount(raw), before: p.account.before }, had = new Set(playable(p.account));
+  return { ...p, account: next, battles: mergeBattles(p.battles, readBattles(raw)).slice(0, 150), owned: p.owned.length ? [...new Set([...p.owned, ...playable(next).filter((b) => !had.has(b))])] : p.owned };
+}
+async function refreshFriends() {
+  let changed = false;
+  for (const id of crewIds()) {
+    const f = friends.find((x) => x.account.tag === id);
+    if (!f || id === using || Date.now() - f.account.at < 10 * 60e3) continue;
+    const { raw } = await lookUp(id);
+    if (!raw || id === using) continue;
+    friends = friends.map((x) => (x.account.tag === id ? updated(x, raw) : x)); store.set('friends', friends); changed = true;
+  }
+  if (changed && isTeam() && !$('find')?.value && !document.querySelector('dialog[open]')) render();
+}
 // Saves a friend's account next to yours. Returns what went wrong, or null.
 async function addFriend(tag, stillHere) {
   if (tag === self.account?.tag) return "That's your own account, and it's already connected.";
@@ -990,12 +1157,11 @@ function tagForm(action, note, act) {
     go.disabled = false; note.textContent = problem ?? '';
   } } }, h('label', { for: 'tag' }, 'Player tag'), h('div', { class: 'tag-row' }, input, go));
 }
-const TAG_HELP = "There's no password, and this site will never ask for one. The tag goes to Supercell through RoyaleAPI's proxy and is saved only in this browser.";
+const TAG_HELP = "No password needed. The tag goes to Supercell through RoyaleAPI's proxy and is saved only in this browser.";
 function friendSheet() {
   leaving = roster.open; roster.close(); $('account').replaceChildren(); // two boxes for a tag would share one label
   const note = h('p', { class: 'account-note', role: 'status' });
-  openSheet("Add a friend's account", h('p', {}, 'Get picks for their brawlers and how well they play them, in real drafts and in practice. Their name then shows at the top, next to yours.'),
-    tagForm('Add', note, addFriend), note, h('p', { id: 'tag-help', class: 'gist' }, `It's under their name on their in-game profile. ${TAG_HELP}`));
+  openSheet("Add a friend's account", tagForm('Add', note, addFriend), note, h('p', { id: 'tag-help', class: 'gist' }, `It's under their name on their in-game profile. ${TAG_HELP}`));
   if (!touch) $('tag').focus();
 }
 // Matches only show up after they end, so look when you come back to the page.
@@ -1022,12 +1188,12 @@ $('install').addEventListener('click', () => installer?.prompt());
 $('tiers-open').addEventListener('click', () => tierSheet());
 $('lens').addEventListener('change', (e) => {
   const keyboard = e.target.matches(':focus-visible');
-  if (e.target.value === 'all') setView('all'); else switchTo(e.target.value === 'me' ? null : e.target.value);
+  if (e.target.value === 'all') setView('all'); else if (e.target.value === 'team') teamView(); else switchTo(e.target.value === 'me' ? null : e.target.value);
   if (keyboard && !document.querySelector('dialog[open]')) $('lens').querySelector(':checked').focus();
 });
 $('dock-undo').addEventListener('click', undo);
 $('dock-tiers').addEventListener('click', () => tierSheet());
-$('dock-find').addEventListener('click', () => { const box = $('find'); if (!box) return; box.closest('.picker').scrollIntoView({ block: 'start' }); box.focus({ preventScroll: true }); });
+$('dock-find').addEventListener('click', () => { if ($('app').querySelector('.tucked')) show(true); else $('find')?.focus(); });
 {
   const use = (t) => { if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; };
   const saved = ['light', 'dark'].includes(store.get('theme', 'auto')) ? store.get('theme', 'auto') : 'auto';
@@ -1035,19 +1201,29 @@ $('dock-find').addEventListener('click', () => { const box = $('find'); if (!box
   $('theme-at').replaceWith(menu({ id: 'theme', label: 'Colours', value: saved, pick: (t) => { store.set('theme', t); use(t); },
     groups: [{ list: [['auto', 'Same as my device'], ['light', 'Light'], ['dark', 'Dark']].map(([value, text]) => ({ value, text, art: () => h('i', { class: `swatch swatch-${value}`, 'aria-hidden': 'true' }) })) }] }));
 }
-const SHORTCUTS = [['Any letter', 'Search for a brawler or map'], ['Enter', 'Take the first result'], [',', 'Put it between names to add several at once'], ['1 to 6', 'Take a suggestion'], ['0', 'Switch between the account and in general'], ['Ctrl or Cmd + Z', 'Undo'], ['Ctrl or Cmd + Shift + Z', 'Redo'], ['Esc', 'Close a window, or stop swapping a pick'], ['?', 'Show this list']];
+const SHORTCUTS = [['Any letter', 'Search for a brawler or map'], ['Enter', 'Take the first result, or start the picks once the bans are in'], [',', 'Put it between names to add several at once'], ['1 to 6', 'Take a suggestion'], ['0', 'Switch to in general and back'], ['Right-click', "See a brawler's info"], ['Ctrl or Cmd + Z', 'Undo'], ['Ctrl or Cmd + Shift + Z', 'Redo'], ['Esc', 'Close a window, or stop swapping a pick'], ['?', 'Show this list']];
 const shortcuts = () => openSheet('Keyboard shortcuts', h('dl', { class: 'keys' }, SHORTCUTS.map(([k, what]) => h('div', {}, h('dt', {}, h('kbd', {}, k)), h('dd', {}, what)))));
 $('home').addEventListener('click', (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); goHome(); });
 $('keys-open').hidden = touch;
 $('keys-open').addEventListener('click', shortcuts);
 addEventListener('hashchange', openShared);
+// Back closes what's open, then goes to the map screen, and only then leaves the site.
+const deep = () => !!document.querySelector('dialog[open]') || finding || !!fixing || practising || draft.phase !== 'map';
+const keepBack = () => { if (deep() && !window.history.state?.deep) window.history.pushState({ deep: true }, ''); };
+addEventListener('click', () => setTimeout(keepBack));
+addEventListener('popstate', () => {
+  if (window.history.state?.deep || location.hash) return;
+  const open = [...document.querySelectorAll('dialog[open]')].at(-1);
+  if (open) open.close(); else if (finding) show(false); else if (fixing) { fixing = null; render(); } else if (practising || draft.phase !== 'map') goHome(); else return;
+  keepBack();
+});
 addEventListener('keydown', (e) => {
   const tierBox = $('sheet').open ? $('tier-find') : null;
   if (tierBox && /^[a-z]$/i.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && e.target !== tierBox) { tierBox.focus({ preventScroll: true }); return; }
   const box = $('find') ?? $('find-map'), plain = !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('dialog[open]') && !e.target.matches?.('textarea');
   if (plain && !box?.value && !e.repeat) {
     if (e.key === '?') { e.preventDefault(); shortcuts(); return; }
-    if (e.key === '0' && hasMine()) { e.preventDefault(); setView(isMine() ? 'all' : 'me'); return; }
+    if (e.key === '0' && (hasMine() || isTeam())) { e.preventDefault(); setView(lensNow() !== 'all' ? 'all' : lastView === 'team' && crewIds().length >= 2 ? 'team' : 'me'); return; }
   }
   // Typing goes to the search box wherever you are. A space still presses the button you're on.
   if (plain && /^[a-z]$/i.test(e.key) && box && !box.disabled && document.activeElement !== box) box.focus({ preventScroll: true });
@@ -1056,12 +1232,17 @@ addEventListener('keydown', (e) => {
     if (pick) { e.preventDefault(); take(pick); }
     return;
   }
+  if (e.key === 'Escape' && finding && !document.querySelector('dialog[open]')) { show(false); return; }
   if (e.key === 'Escape' && fixing && !document.querySelector('dialog[open]')) { fixing = null; render(); return; }
   const key = e.key.toLowerCase();
   if (!['z', 'y'].includes(key) || !(e.metaKey || e.ctrlKey) || document.querySelector('dialog[open]')) return;
   if (e.target.matches?.('input[type=search]') && e.target.value) return; // let it undo typing
   const again = key === 'y' || e.shiftKey;
   if ((again ? future : past).length) { e.preventDefault(); (again ? redo : undo)(); }
+});
+app.addEventListener('contextmenu', (e) => {
+  const b = e.target.closest?.('[data-b]')?.dataset.b;
+  if (b) { e.preventDefault(); brawlerSheet(b); }
 });
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
 
@@ -1079,8 +1260,8 @@ const ownLabel = () => { $('roster-open').textContent = account ? account.name |
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(); };
 function rosterList() {
   $('roster-note').textContent = account
-    ? `Ranked needs Power ${RANKED_POWER}, so those are ticked. Also tick this season's free brawlers, and untick any ${using ? 'they never play' : 'you never want to play'}.`
-    : 'Tick the ones you can play in Ranked. Suggestions for your pick will only use those. Tick none to see everyone.';
+    ? `Everyone at Power ${RANKED_POWER} is ticked. Add this season's free brawlers, and untick any ${using ? 'they' : 'you'} never play.`
+    : 'Picks for you only use the ones you tick.';
   $('roster-list').replaceChildren(...Object.keys(stats.overall).sort(byName).map((b) => {
     const p = account && (account.brawlers[b]?.power ?? 0);
     return h('label', {}, h('input', { type: 'checkbox', value: b, checked: owned.has(b) }), face(b, { size: 40, lazy: true }), h('span', {}, pretty(b), account && p < RANKED_POWER ? h('small', {}, p ? `Power ${p}` : 'Not unlocked') : null));

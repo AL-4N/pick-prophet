@@ -2,7 +2,7 @@
 // and which of your saved drafts you won.
 import { stats, pastMaps, mapInfo, brawlers } from './data.mjs';
 
-const plain = (s) => String(s).toLowerCase().replace(/&|and/g, '').replace(/[^a-z0-9]/g, '');
+export const plain = (s) => String(s).toLowerCase().replace(/&|and/g, '').replace(/[^a-z0-9]/g, '');
 const SLUG = Object.fromEntries(brawlers.map((b) => [plain(b), b]));
 const MAP = Object.fromEntries([...Object.keys(stats.maps), ...pastMaps].map((m) => [plain(m), m]));
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -19,11 +19,12 @@ export function battleTime(s) {
   return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : NaN;
 }
 
+const ownParts = (p) => Object.fromEntries(['sp', 'gadget', 'gears'].map((k) => [k, Array.isArray(p?.[k]) ? p[k].map(plain) : null]));
 export function readAccount(raw, now = Date.now()) {
   const list = {};
   for (const b of raw.brawlers ?? []) {
     const slug = SLUG[plain(b.name)];
-    if (slug) list[slug] = { power: b.power, best: b.best, sp: b.sp, gadgets: b.gadgets, gears: b.gears };
+    if (slug) list[slug] = { power: b.power, best: b.best, sp: b.sp, gadgets: b.gadgets, gears: b.gears, parts: ownParts(b.parts) };
   }
   return { name: raw.name, tag: raw.tag, trophies: raw.trophies, at: now, brawlers: list };
 }

@@ -7,7 +7,7 @@ const dist = new URL('dist/', root);
 await rm(dist, { recursive: true, force: true });
 await mkdir(new URL('src/', dist), { recursive: true });
 await cp(new URL('web/', root), dist, { recursive: true });
-for (const f of ['data', 'engine', 'matchups', 'names', 'account', 'coach', 'explain', 'help', 'tierpoints']) await cp(new URL(`src/${f}.mjs`, root), new URL(`src/${f}.mjs`, dist));
+for (const f of ['data', 'engine', 'matchups', 'names', 'account', 'coach', 'explain', 'help', 'tierpoints', 'builds', 'crew']) await cp(new URL(`src/${f}.mjs`, root), new URL(`src/${f}.mjs`, dist));
 
 const files = {};
 for (const f of ['stats.json', 'model.json', 'traits.tsv', 'maps.tsv']) files[f] = await readFile(new URL(`data/${f}`, root), 'utf8');

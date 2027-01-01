@@ -20,6 +20,8 @@ function mapLines(s, map) {
   return out;
 }
 
+// Whose pick this is: a friend's name, or null for you. In a team of friends that depends on the brawler.
+export const playerOf = (p, state) => (p.me && 'who' in p.me ? p.me.who : state.who ?? null);
 // One entry per part of the score. The values add up to the total.
 export function explainPick(p, state) {
   const close = p.vs.filter((v) => Math.abs(v.d) < 0.5);
@@ -40,7 +42,8 @@ export function explainPick(p, state) {
   parts.push({ name: 'Risk', value: p.parts.risk, lines: p.danger.threats.length
     ? [`They can still pick ${names(p.danger.threats.map((t) => t.slug))} into it.`, 'The more picks they have left, the more this costs.']
     : ['They have no picks left that counter it.'] });
-  if (p.me) parts.push({ name: state.who ?? 'You', value: p.parts.you, lines: p.me.notes?.length ? p.me.notes.map((n) => `${plain(n.text)}.`) : [`About the same as ${state.who ? `${state.who}'s` : 'your'} other brawlers.`] });
+  const who = playerOf(p, state);
+  if (p.me && !p.me.blank) parts.push({ name: who ?? 'You', value: p.parts.you, lines: p.me.notes?.length ? p.me.notes.map((n) => `${plain(n.text)}.`) : [`About the same as ${who ? `${who}'s` : 'your'} other brawlers.`] });
   return parts;
 }
 

@@ -52,3 +52,14 @@ export function readCounters(html, seen = Date.now()) {
     .map(([, name, games, sign, d]) => ({ name, games: +games.replaceAll(',', ''), edge: sign === '+' ? -d : +d }));
   return { since: days ? new Date(seen - days * 864e5).toISOString().slice(0, 10) : null, list };
 }
+// What owners of a brawler choose. Nearly everyone ends up with both star powers and both gadgets, so the page compares players who
+// own only one of the two. "share" is how many of them bought it first and "wr" is how often they win. Gears: how many owners have it.
+const title = (s) => s.replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
+export function readBuild(html) {
+  const t = text(html), part = (from, to) => { const i = t.indexOf(`\n${from}\n`), j = t.indexOf(`\n${to}`, i); return i < 0 || j < 0 ? '' : t.slice(i, j); };
+  const two = (s) => [...s.matchAll(/^(.+?)(?: Most picked)? ([\d.]+)% win rate ([\d.]+)% of first buyers · ([\d,]+) players$/gm)]
+    .map(([, name, wr, share, players]) => ({ name: title(name), share: Math.round(share), wr: +wr, players: +players.replaceAll(',', '') })).sort((a, b) => b.share - a.share);
+  const gears = [...part('Gears owners buy', 'Measured across').matchAll(/^(.+?) ([\d.]+)% of owners [\d.]+% of picks$/gm)].map(([, name, share]) => ({ name: title(name), share: Math.round(share) })).sort((a, b) => b.share - a.share);
+  const sp = two(part('Star power bought first', 'Gadget bought first')), gadget = two(part('Gadget bought first', 'Gears owners buy'));
+  return sp.length && gadget.length && gears.length >= 2 ? { sp, gadget, gears } : null;
+}

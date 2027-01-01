@@ -38,6 +38,17 @@ test('a lookup returns only what the page needs, and never the key or other play
   await ask(`/api/player/${TAG}`);
   assert.equal(calls.length, 2, 'second lookup should come from memory');
 });
+test('a lookup names the gadgets, Star Powers and gears you have, and the page reads them', async () => {
+  const bea = { id: 1, name: 'BEA', power: 11, highestTrophies: 900, gadgets: [{ id: 2, name: 'RATTLED HIVE' }], starPowers: [{ id: 3, name: 'INSTA BEALOAD' }, { id: 4 }], gears: [{ id: 5, name: 'SHIELD', level: 3 }] };
+  upstream((u) => (u.endsWith('/battlelog') ? [200, log] : [200, { ...profile, brawlers: [bea, { ...bea, name: 'COLT', gadgets: undefined }] }]));
+  const body = await (await ask('/api/player/2PYLQ')).json();
+  assert.deepEqual(body.brawlers[0].parts, { sp: ['INSTA BEALOAD'], gadget: ['RATTLED HIVE'], gears: ['SHIELD'] });
+  const a = readAccount(body);
+  assert.deepEqual(a.brawlers.bea.parts, { sp: ['instabeaload'], gadget: ['rattledhive'], gears: ['shield'] });
+  assert.equal(a.brawlers.colt.parts.gadget, null, 'nothing is missing if the API did not say');
+  assert.deepEqual(cleanAccount(a).brawlers.bea.parts, a.brawlers.bea.parts, 'it survives a backup');
+  assert.deepEqual(readAccount({ ...body, brawlers: [{ name: 'BEA', power: 11, best: 1 }] }).brawlers.bea.parts, { sp: null, gadget: null, gears: null });
+});
 test('bad requests never reach Supercell', async () => {
   upstream(good);
   const got = [];

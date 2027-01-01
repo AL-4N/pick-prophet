@@ -100,3 +100,21 @@ export function menu({ id, label, value, groups, pick, find = null, match = null
   old.set(value);
   return old;
 }
+
+// A button with a few actions behind it: [[text, act, class], ...].
+export function more(items, cls = '') {
+  const pop = h('div', { class: 'menu-pop more-pop', popover: 'auto' }, items.map(([text, act, c = '']) => h('button', { type: 'button', class: c, on: { click: () => { pop.hidePopover?.(); act(); } } }, text)));
+  if (typeof pop.showPopover !== 'function') { pop.removeAttribute('popover'); pop.className = 'more-plain'; return pop; } // iOS 16: just show them
+  const btn = h('button', { type: 'button', class: cls, 'aria-haspopup': 'true', 'aria-expanded': 'false' }, 'More');
+  let wasOpen = false;
+  pop.addEventListener('toggle', (e) => btn.setAttribute('aria-expanded', String(e.newState === 'open')));
+  btn.addEventListener('pointerdown', () => { wasOpen = pop.matches(':popover-open'); });
+  btn.addEventListener('click', () => {
+    if (wasOpen || pop.matches(':popover-open')) { pop.hidePopover(); wasOpen = false; return; }
+    pop.showPopover();
+    const r = btn.getBoundingClientRect();
+    pop.style.left = `${Math.max(EDGE, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - EDGE))}px`; pop.style.top = `${r.bottom + GAP}px`;
+    pop.querySelector('button').focus({ preventScroll: true });
+  });
+  return h('span', { class: 'menu' }, btn, pop);
+}

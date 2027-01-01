@@ -1,34 +1,28 @@
 # Pick Prophet
 
-It sees the right pick before you do.
+Enter the map, bans and picks from a Brawl Stars Ranked draft. It shows the best brawler to pick next, why, and which gadget, Star Power and gears to use.
 
-Enter the map, bans and picks from a Brawl Stars Ranked draft. It shows the best brawler to pick next and why.
+![A draft on Safe Zone. Pick Prophet suggests a brawler, with the reasons, the build, and who it beats and loses to](docs/draft.jpg)
 
-![A draft on Safe Zone. Pick Prophet suggests Bea, with the reasons, who Bea beats and who beats Bea](docs/draft.jpg)
-
-It also shows their best picks on their turn, who each brawler beats and loses to, and who wins most on each map. You can mark drafts won or lost, share a draft as a link or as text, undo and redo, swap the teams if you entered them the wrong way round, and add the site to your phone's home screen. On a computer you can do a whole draft from the keyboard: press ? to see how.
-
-It's quick to fill in. Type several names with commas between them, reuse your last bans with one tap, or search for a map. Press **Not this one** to leave a brawler out of the suggestions for that draft. You can write a note for each map, and it shows up whenever you draft there.
-
-**Practice drafts** put you on a random side against bots, so you can train without a match. After any draft, **pick review** replays it and shows how close each of your picks was to the best one at that moment. There's a **tier list**, averaged from four Ranked tier lists that only use games from the last month, for every rank, mode and map. It shows every brawler's best counter, target, team-mate, map and mode, and an info page for every brawler with their best maps, matchups and team-mates.
-
-Every suggestion can explain itself. **Why?** and **Explain the score** break the number down into its parts, for picks, bans and what the other team might do. The round **?** buttons explain the rest. **Compare** puts any two brawlers side by side.
-
-Pick some **favourites** and the site shows how your best one compares on your turn, and which bans protect them. From the third pick on, the board also says who's ahead so far. **History** keeps your drafts, so you can open one again or delete it. **Your stats**, in there, shows your wins by map and brawler, and who you struggle against. Those brawlers also show up as ban ideas.
-
-| Pick review | Tier list | On your phone |
+| Your games | Tier list | On your phone |
 | --- | --- | --- |
-| <img src="docs/pick-review.jpg" alt="After a practice draft: what was good and bad about your pick, and the best picks you had" width="400"> | <img src="docs/tier-list.jpg" alt="Tier list for Safe Zone, from S down to D" width="400"> | <img src="docs/phone.jpg" alt="The same draft screen on a phone" width="180"> |
+| <img src="docs/games.jpg" alt="Your last Ranked games, each marked as a good or poor pick" width="400"> | <img src="docs/tier-list.jpg" alt="Tier list for Safe Zone, from S down to D" width="400"> | <img src="docs/phone.jpg" alt="The same draft screen on a phone" width="180"> |
 
-The switch at the top chooses who picks are for. **My account** uses your brawlers and how well you play them. **In general** uses everyone, the same for anybody. If the two disagree, it tells you who the other one would pick.
+## What it does
 
-Connect a player tag and it gets personal: it only suggests brawlers you have at Power 11, favours ones you play well, and fills in match results from your battle log. In solo Ranked, tell it which pick is yours and your account counts for that pick only. It can't watch a draft live, because Supercell's API only shows matches after they end.
+- **Drafts:** picks and bans for your team, and what the other team might pick. **Why?** breaks any score into its parts, and **Skip** leaves a brawler out for that draft.
+- **Your account:** connect a player tag and it only suggests brawlers you have at Power 11, favours ones you play well, and fills in match results by itself. In solo Ranked, tell it which pick is yours.
+- **Friends and teams:** save friends' accounts to get picks for them. **Team** puts two or three of you together and says who should pick what. Each pick uses that person's own brawlers.
+- **Builds:** what most owners of a brawler buy first, whether the other option wins more, and what your account is missing.
+- **Your games:** your last Ranked games, how well each pick fitted, and who would have been better.
+- **Practice:** draft against bots, then see the best picks you had and what was good and bad about yours.
+- **Tier list:** the average of four Ranked lists that only use games from the last month, for every rank, mode and map.
+- **Everyone's drafts:** the latest finished drafts from everybody who uses the site, never with a name or player tag. Untick **Show mine here** to keep yours to yourself. Practice drafts are never shared.
+- **History:** your drafts, your wins by map and brawler, and who you struggle against.
 
-**Practice draft** puts you against bots with a random pick. You get one ban, like in Ranked, and the bots do the other five. Afterwards it lists the best picks you had, what was good and bad about yours, and how the two compare. Finished real drafts get the same review.
+On a computer you can do a whole draft from the keyboard. Press ? for the list. Right-click a brawler to see its info, or press **Info** first on a phone.
 
-**Everyone's drafts**, on the map screen, shows the latest finished drafts from everybody who uses the site. Each one has the map, bans, picks, rank and result, and never a name or player tag. Untick **Show mine here** to take yours down and keep new ones to yourself. Practice drafts are never shared.
-
-**Friends' accounts:** open your account at the top, choose **Add a friend**, and enter their player tag. Their name then shows next to yours, and one tap gives picks for their brawlers, in real drafts and in practice. Each account keeps its own brawler list, favourites and rank. A draft made for a friend stays out of your history and everyone's drafts unless you mark a result.
+It can't watch a draft live, because Supercell's API only shows matches after they end. The battle log doesn't show bans or pick order either, so reviews of your games leave those out.
 
 There are no passwords and nothing to install. Player tags, accounts, notes and brawler lists stay in your own browser. A shared link holds only the map, bans and picks. To move to another phone or computer, save a backup file under My account and load it there.
 
@@ -106,7 +100,9 @@ How much each part counts is a judgment call. It hasn't been tested on full real
 
 - `src/engine.mjs`: the scoring
 - `src/explain.mjs` and `src/help.mjs`: the texts behind the explain buttons
-- `src/coach.mjs`: tier lists, pick reviews, who's ahead, bans for your favourites and the practice bots
+- `src/coach.mjs`: tier lists, pick reviews, reviews of games you played, who's ahead, bans for your favourites and the practice bots
+- `src/crew.mjs`: picks for a team of friends
+- `src/builds.mjs`: which gadget, Star Power and gears to use
 - `src/account.mjs`: turning a player lookup into personal picks and match results
 - `worker/index.mjs`: the server code that looks up a player and keeps the API key private
 - `worker/drafts.mjs`: the small database behind everyone's drafts. Cloudflare creates it on the first deploy, on the free plan. It keeps the newest 2,000
@@ -131,7 +127,7 @@ The tier list averages the Ranked lists of [BrawlZone](https://brawlzone.net/tie
 
 How brawlers compare from map to map comes from [Brawl Time Ninja](https://brawltime.ninja/tier-list/ranked)'s free API. Its rules don't allow handing its numbers out as a download, so only a rounded score is stored here, not its win rates.
 
-The other stats come from [BrawlZone](https://brawlzone.net), which samples Ranked battles through the official Brawl Stars API. They belong to BrawlZone, so ask them before using this for anything bigger than a personal tool.
+The other stats, and the builds, come from [BrawlZone](https://brawlzone.net), which samples Ranked battles through the official Brawl Stars API. They belong to BrawlZone, so ask them before using this for anything bigger than a personal tool.
 
 Brawler and map pictures are Supercell's, downloaded unmodified through [Brawlify](https://brawlapi.com). Supercell's policy allows them in free fan content only, so don't charge for this site.
 

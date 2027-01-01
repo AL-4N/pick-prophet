@@ -23,7 +23,7 @@
     <legend>Picks for</legend>
     <label><input type="radio" name="lens" value="me"><span id="lens-me">My account</span></label>
     <label><input type="radio" name="lens" value="all"><span>In general</span></label>
-    <button type="button" id="friend-add" class="quiet" hidden>Add friend</button>
+    <button type="button" id="friend-add" class="quiet" aria-label="Add a friend" title="Add a friend" hidden>+</button>
   </fieldset>
   <div class="rank"><span class="rank-text" aria-hidden="true">Your rank</span><span id="rank-at"></span></div>
   <button type="button" id="tiers-open" class="quiet">Tier list</button>
@@ -36,7 +36,7 @@
   <div id="account"></div>
   <details class="backup">
     <summary>Move to another device</summary>
-    <p>Save a file here, send it to your other phone or computer, and load it there. It has your brawlers, rank, drafts, player tag and saved friends.</p>
+    <p>Save a file here and load it there. It has your brawlers, rank, drafts, player tag and friends.</p>
     <div class="account-actions">
       <button type="button" id="backup-save" class="quiet">Save backup</button>
       <label class="quiet file"><input type="file" id="backup-load" accept=".json,application/json">Load backup</label>
@@ -81,8 +81,7 @@
     <button type="button" id="keys-open" class="quiet">Keyboard shortcuts</button>
     <button type="button" id="install" class="quiet" hidden>Install as an app</button>
   </div>
-  <p>Images via <a href="https://brawlapi.com">Brawlify</a>. Stats from <a href="https://brawlzone.net/ranked">BrawlZone</a> and <a href="https://brawltime.ninja/tier-list/ranked">Brawl Time Ninja</a>, taken <span id="built"></span>. Scores are a guide, not a win chance.</p>
-  <p>Tier list averaged from BrawlZone, <a href="https://brawllab.gg/meta">BrawlLab</a>, <a href="https://draftmeta.com/games/brawl-stars/tier-list">DraftMeta</a> and <a href="https://brawltime.ninja/tier-list/ranked">Brawl Time Ninja</a>.</p>
+  <p>Stats from <a href="https://brawlzone.net/ranked">BrawlZone</a> and <a href="https://brawltime.ninja/tier-list/ranked">Brawl Time Ninja</a>, taken <span id="built"></span>. The tier list also uses <a href="https://brawllab.gg/meta">BrawlLab</a> and <a href="https://draftmeta.com/games/brawl-stars/tier-list">DraftMeta</a>. Images via <a href="https://brawlapi.com">Brawlify</a>.</p>
   <p>This material is unofficial and is not endorsed by Supercell. For more information see <a href="https://www.supercell.com/fan-content-policy">Supercell's Fan Content Policy</a>.</p>
 </footer>
 </body>

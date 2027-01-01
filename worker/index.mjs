@@ -76,8 +76,9 @@ export default {
 };
 
 const count = (list) => (Array.isArray(list) ? list.length : null); // null = the API didn't say
+const named = (list) => (Array.isArray(list) ? list.map((x) => String(x?.name ?? '')).filter(Boolean) : null);
 function slimBrawler(b) {
-  return { name: String(b.name ?? ''), power: Number(b.power) || 0, best: Number(b.highestTrophies) || 0, sp: count(b.starPowers), gadgets: count(b.gadgets), gears: count(b.gears) };
+  return { name: String(b.name ?? ''), power: Number(b.power) || 0, best: Number(b.highestTrophies) || 0, sp: count(b.starPowers), gadgets: count(b.gadgets), gears: count(b.gears), parts: { sp: named(b.starPowers), gadget: named(b.gadgets), gears: named(b.gears) } };
 }
 // Only 3v3 games, and only the brawlers: other players' names and tags are dropped here.
 export function slimBattle(item, tag) {

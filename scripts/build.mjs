@@ -1,6 +1,6 @@
 // Turns the saved pages into data/stats.json. Fails loudly if a page stops looking the way it should.
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import { RANKS, text, readPool, readIndex, readCounters } from './pages.mjs';
+import { RANKS, text, readPool, readIndex, readCounters, readBuild } from './pages.mjs';
 
 const RAW = new URL('../data/raw/', import.meta.url);
 const read = (n) => readFile(new URL(n, RAW), 'utf8').catch(() => '');
@@ -87,7 +87,8 @@ const starts = [];
 for (const f of files.filter((f) => /^brawlers__[a-z0-9-]+\.html$/.test(f))) {
   const slug = f.replace('brawlers__', '').replace('.html', '');
   if (!stats.overall[slug] && !index[slug]) continue;
-  const t = text(await read(f));
+  const html = await read(f), t = text(html), build = readBuild(html);
+  if (build) (stats.builds ??= {})[slug] = build; else warn.push(`${slug}: no build found`);
   const part = (from, to) => t.split(from)[1]?.split(to)[0] ?? '';
   const block = part('\nStrong against\n', '\nPercentage points above or below'); // counts trophy games too, so only used for team-mates
   const grab = (s) => {

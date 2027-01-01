@@ -66,7 +66,8 @@ export function review(state) {
     const slug = (ours ? state.allies : state.enemies)[ours ? allies.length : enemies.length];
     if (!slug) return;
     if (ours) {
-      const then = { ...state, allies: [...allies], enemies: [...enemies] }, mine = yours(then, at);
+      // In a team of friends each pick has its own player.
+      const then = { ...state, ...state.each?.(allies.length), allies: [...allies], enemies: [...enemies] }, mine = yours(then, at);
       // If none of your own brawlers were left, compare with everyone.
       const own = rankAll(then, mine), ranked = own.length ? own : rankAll({ ...then, owned: null }, mine);
       const pick = ranked.find((p) => p.slug === slug) ?? scorePick(slug, then, { mine }), { total } = pick;
@@ -79,6 +80,27 @@ export function review(state) {
     (ours ? allies : enemies).push(slug);
   });
   return out;
+}
+
+// ---------- games you already played ----------
+// What else could you have played into exactly those teams? The battle log shows neither bans nor pick order, so this is hindsight,
+// and it's rated by place: with all six brawlers known, someone always scores far higher.
+export const FITS = [['Great', 0.1], ['Good', 0.3], ['Okay', 0.6], ['Poor', 1]];
+export function hindsight(game, { owned = null, me = null, rank = null, who = null } = {}) {
+  const allies = game.allies.filter((b) => b !== game.me);
+  const then = { map: game.map, side: 'second', seat: null, bans: [], allies, enemies: game.enemies, rank, owned, me, who };
+  const own = rankAll(then, true), ranked = own.length ? own : rankAll({ ...then, owned: null }, true);
+  const pick = ranked.find((p) => p.slug === game.me) ?? scorePick(game.me, then, { mine: true });
+  const better = ranked.filter((p) => p.slug !== game.me && p.total > pick.total + 1e-9), of = ranked.length + (ranked.includes(pick) ? 0 : 1);
+  return { slug: game.me, mine: true, place: better.length + 1, of, best: better[0]?.slug ?? game.me, gap: better.length ? better[0].total - pick.total : 0,
+    word: FITS.find(([, upTo]) => better.length / of <= upTo)[0], pick, then, top: ranked.slice(0, 5), later: [] };
+}
+// What a run of games has in common: how you did when your pick fitted, and who kept being a better choice.
+export function lessons(list) {
+  const count = (l) => ({ won: l.filter((x) => x.game.result === 'won').length, played: l.filter((x) => x.game.result).length });
+  const fits = (x) => ['Great', 'Good'].includes(x.view.word), often = {};
+  for (const x of list) for (const p of x.view.top.slice(0, 3)) if (p.slug !== x.game.me) often[p.slug] = (often[p.slug] ?? 0) + 1;
+  return { fit: count(list.filter(fits)), rest: count(list.filter((x) => !fits(x))), often: Object.entries(often).filter(([, n]) => n >= 2 && n >= list.length / 4).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([slug, times]) => ({ slug, times })) };
 }
 
 // ---------- who's ahead so far ----------

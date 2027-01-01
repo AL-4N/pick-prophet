@@ -48,7 +48,8 @@ console.log(`${Object.keys(maps).length} ranked maps`);
 if (Object.keys(maps).length < 12) throw new Error('The Ranked page does not list its maps the way it used to');
 
 const overall = await get('/tier-list/ranked');
-const slugs = new Set([...overall.matchAll(/href="\/brawlers\/([a-z0-9-]+)"/g)].map((m) => m[1]));
+const ranked = new Set([...overall.matchAll(/href="\/brawlers\/([a-z0-9-]+)"/g)].map((m) => m[1]));
+const slugs = new Set(ranked);
 for (const s of Object.keys(readIndex(await get('/brawlers')))) slugs.add(s);
 console.log(`${slugs.size} brawlers`);
 
@@ -56,4 +57,5 @@ for (const m of new Set(Object.values(maps))) await get(`/tier-list/ranked/${m}`
 for (const r of RANKS) await get(`/tier-list/ranked/rank/${r}`);
 for (const [slug, mode] of Object.entries(maps)) await get(`/maps/${mode}/${slug}`);
 for (const s of slugs) await get(`/brawlers/${s}`);
+for (const s of ranked) await get(`/brawlers/${s}/counters`); // Ranked only, with the days it covers
 console.log(`done, ${failures} failed`);

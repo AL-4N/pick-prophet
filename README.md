@@ -83,7 +83,7 @@ Then commit the changed files in `data/` and `web/img/` and push. To get only mi
 Scores are in rough win-rate points.
 
 - **Map**: win rate on this map, then the mode, then overall. Counts for less if only a brawler's mains play it
-- **Counters**: matchups into their picks. 865 of 6,105 pairs are published numbers. The rest are estimates, which picked the right winner 77% of the time when tested on hidden pairs
+- **Counters**: matchups into their picks. 998 of 6,105 pairs are real numbers from the last 21 days of Ranked. The rest are estimates, which picked the right winner 75% of the time when tested on hidden pairs
 - **Team-mates**: pairs and trios that win together, plus gaps like no long range or no tank damage
 - **Risk**: strong counters they can still pick
 - **You** (with a player tag): how your best trophies on that brawler compare with your others, your recent wins with it, and missing gadgets, Star Powers or gears. Between -5 and +4

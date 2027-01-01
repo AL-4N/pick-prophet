@@ -41,7 +41,7 @@ export const helpTexts = ({ CLEAR }) => ({
   tiers: ['What the tiers mean', [
     `The overall list is the average of other Ranked tier lists that are based on real matches. S counts as 5 points, A as 4, down to D as 1. An average of ${from.S} or more is S, ${from.A} is A, ${from.B} is B and ${from.C} is C.`,
     'For one mode, map or rank, a brawler moves up or down if it does better or worse there than it usually does.',
-    "Best counter is who beats it by the most in real matches. Best against is who it beats by the most.",
+    "Best counter is who beats it by the most in Ranked, compared with how often both usually win. Best against is the other way round. Best with can include trophy games.",
     "Once a draft starts, counters and team-mates can change a lot, so go by the suggestions then."]],
 });
 

@@ -35,7 +35,11 @@ export function problems(next, model, last = null) {
   if (next.lists) need(Object.keys(next.lists.points).length >= 80 && Object.values(next.lists.points).every((p) => between(p, 1, 5)) && next.lists.from.length >= 3, 'the averaged tier list is incomplete');
   if (next.lists) need((Date.parse(next.lists.at) - Date.parse(next.lists.since)) / 864e5 <= 33, 'the averaged tier list uses old games');
 
+  if (next.counters) need((Date.parse(next.built) - Date.parse(next.counters.since)) / 864e5 <= 33, 'the counters use old games, or do not say which days they cover');
+  need(Object.values(next.brawlers).every((b) => Object.values(b.strong).every((x) => between(x.d, 0, 60) && between(x.games, 1, 1e9)) && Object.values(b.weak).every((x) => between(x.d, -60, 0) && between(x.games, 1, 1e9))), 'a counter has an impossible number');
+
   if (last) {
+    need(!last.counters || next.counters, 'the counter dates are missing');
     need(!last.lists || next.lists, 'the averaged tier list is missing');
     const gone = Object.keys(last.overall).filter((b) => !next.overall[b]);
     need(gone.length <= 3, `${gone.length} brawlers disappeared: ${gone.slice(0, 8).join(', ')}`);

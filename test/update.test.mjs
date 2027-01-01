@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readPool, readIndex, thirdThursday } from '../scripts/pages.mjs';
+import { readPool, readIndex, readCounters, thirdThursday } from '../scripts/pages.mjs';
 import { problems } from '../scripts/check-data.mjs';
 import { SITES, match, usable, average, recent } from '../scripts/tierlists.mjs';
 
@@ -25,6 +25,14 @@ test('reads each brawler\'s class and picture number', () => {
   const list = readIndex(card('ruby', 'RUBY', 16000113, 'damage-dealer') + card('larry-lawrie', 'LARRY &amp; LAWRIE', 16000077, 'artillery') + card('buzz-lightyear', 'BUZZ', 1, 'tank') + card('odd', 'ODD', 2, 'wizard'));
   assert.deepEqual(list, { ruby: { id: 16000113, role: 'damage', name: 'RUBY' }, 'larry-lawrie': { id: 16000077, role: 'artillery', name: 'LARRY & LAWRIE' } });
 });
+test('reads Ranked counters from the right side, with the days they cover', () => {
+  const row = (n, name, games, wr, edge) => `<li><a href="/x"><span>${n}</span> <span>${name}</span> <span>${games} Ranked games against Thunder Frogs</span> <span>${wr}%</span> <span>${edge} vs expected</span></a></li>`;
+  const page = `<p>From real Ranked battles over the last <!-- -->21<!-- --> days, every rank.</p><h2>Best counters</h2>${row(1, 'Bolt', '3,147', '58.8', '+ 5.6')}${row(2, '8-Bit', '351', '53.0', '+ 6.6')}
+    <h2>Don&#x27;t pick into Thunder Frogs</h2>${row(1, 'Larry &amp; Lawrie', '293', '32.8', '− 12.6')}<h2>Counters at your rank</h2>${row(1, 'Ash', '90', '51.2', '+ 9.9')}`;
+  assert.deepEqual(readCounters(page, Date.parse('2026-12-31T19:00:00Z')), { since: '2026-12-10', list: [
+    { name: 'Bolt', games: 3147, edge: -5.6 }, { name: '8-Bit', games: 351, edge: -6.6 }, { name: 'Larry & Lawrie', games: 293, edge: 12.6 }] });
+  assert.deepEqual(readCounters('<p>Something else</p>'), { since: null, list: [] });
+});
 test('good data may be published, including a new season with almost no games yet', () => {
   assert.deepEqual(problems(good, model, good), []);
   assert.deepEqual(problems(good, model, null), []);
@@ -46,6 +54,9 @@ test('broken data is never published', () => {
     'stats for only': (d) => { d.modes.heist = {}; },
     'older than': (d) => { d.built = '2026-01-01'; },
     'too few games': (d) => { for (const b of Object.values(d.overall)) b.games = 10; },
+    'counters use old games': (d) => { d.counters = { since: '2026-11-01' }; },
+    'or do not say which days': (d) => { d.counters = { since: null }; },
+    'a counter has an impossible number': (d) => { d.brawlers.colt.strong = { bea: { d: -4, games: 500 } }; },
     'lost most of its stats': (d) => { d.maps['safe-zone'].top = {}; },
   };
   for (const [text, edit] of Object.entries(cases)) assert.match(found(edit), new RegExp(text));

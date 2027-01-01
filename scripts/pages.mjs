@@ -44,3 +44,11 @@ export function readIndex(html) {
   }
   return out;
 }
+// A brawler's Ranked counter page. "edge" is how much better or worse this brawler does against each opponent than both their
+// usual win rates would predict, so the sign is flipped from the page, which writes it from the opponent's side.
+export function readCounters(html, seen = Date.now()) {
+  const t = text(html), days = +(/real Ranked battles over the last (\d+) days/.exec(t)?.[1] ?? 0);
+  const list = [...t.split('\nCounters at your rank')[0].matchAll(/^\d+ (.+?) ([\d,]+) Ranked games against .+? [\d.]+% ([+−-]) ?([\d.]+) vs expected$/gm)]
+    .map(([, name, games, sign, d]) => ({ name, games: +games.replaceAll(',', ''), edge: sign === '+' ? -d : +d }));
+  return { since: days ? new Date(seen - days * 864e5).toISOString().slice(0, 10) : null, list };
+}

@@ -1,6 +1,7 @@
 import { stats, traits, mapTraits, mapInfo, pastMaps, brawlers, pretty } from './src/data.mjs';
 import { suggest, suggestBans, rankAll, scorePick, compare, prepare, turn, versus, seats, yours, ORDER } from './src/engine.mjs';
 import { tiers, bestOf, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard, TELLING, CLOSE as NEAR } from './src/coach.mjs';
+import { realMatchup } from './src/matchups.mjs';
 import { explainPick, explainLead, explainGap, explainBan, theirReasons } from './src/explain.mjs';
 import { helpTexts, freshness } from './src/help.mjs';
 import { pack, unpack, join } from './backup.mjs';
@@ -226,6 +227,8 @@ function brawlerSheet(slug, back = null) {
   const all = stats.overall[slug], b = stats.brawlers[slug], mine = account?.brawlers[slug];
   const free = draft.phase === 'picks' && !turn(draft).done && turn(draft).mine && !taken().has(slug) && !botTurn() && (!draft.practice || draft.hint);
   const now = free && all ? scorePick(slug, engineState()) : null, top = now ? rankAll(engineState()).find((p) => p.slug !== slug) : null;
+  // The same numbers the draft uses, so the top one is always the best counter
+  const duels = (side) => Object.fromEntries(Object.keys(stats.overall).map((o) => [o, o === slug ? null : realMatchup(slug, o)]).filter(([, x]) => x && side * x.d > 0));
   const group = (title, list) => { const l = Object.entries(list ?? {}).sort((x, y) => Math.abs(y[1].d) - Math.abs(x[1].d)).slice(0, 6);
     return l.length ? h('section', {}, h('h3', {}, title), h('ul', { class: 'who-list' }, l.map(([o, x]) => h('li', {}, button([face(o, { size: 44 }), h('span', {}, pretty(o)), h('span', { class: `tile-score ${x.d > 0 ? 'good' : 'poor'}` }, pts(x.d))], () => brawlerSheet(o, again), 'tile'))))) : null; };
   sheetFrom(back, pretty(slug),
@@ -238,7 +241,9 @@ function brawlerSheet(slug, back = null) {
     all ? bestList(slug) : null,
     now ? h('section', { class: 'in-draft' }, h('h3', {}, 'In this draft'), h('p', { class: 'score' }, pts(now.total)), reasonList(now.reasons), h('div', { class: 'acts' }, button(`Pick ${pretty(slug)}`, () => { $('sheet').close(); take(slug); }, 'solid'), button('Explain the score', () => scoreSheet(now, null, again), 'quiet'), top ? button(`Compare with ${top.name}`, () => compareSheet(now, top, again), 'quiet') : null)) : null,
     all ? h('section', {}, h('h3', {}, 'Best maps'), h('ul', { class: 'best-maps' }, bestMaps(slug, rank || null).map((m) => h('li', {}, button([mapPicture(m.map), h('span', {}, pretty(m.map))], () => mapSheet(m.map, again), 'map'))))) : null,
-    group('Beats', b?.strong), group('Loses to', b?.weak), group('Good with', Object.fromEntries(Object.entries(b?.mates ?? {}).filter(([, x]) => x.d > 0))));
+    group('Beats', duels(1)), group('Loses to', duels(-1)),
+    stats.counters?.since && all ? h('p', { class: 'gist dates' }, `Those are from Ranked games since ${shortDay(`${stats.counters.since}T12:00`)}. Team-mates can include trophy games.`) : null,
+    group('Good with', Object.fromEntries(Object.entries(b?.mates ?? {}).filter(([o, x]) => x.d > 0 && stats.overall[o]))));
 }
 function historySheet() {
   const r = record(history);

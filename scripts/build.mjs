@@ -1,6 +1,6 @@
 // Turns the saved pages into data/stats.json. Fails loudly if a page stops looking the way it should.
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import { RANKS, text, readPool, readIndex } from './pages.mjs';
+import { RANKS, text, readPool, readIndex, readCounters } from './pages.mjs';
 
 const RAW = new URL('../data/raw/', import.meta.url);
 const read = (n) => readFile(new URL(n, RAW), 'utf8').catch(() => '');
@@ -65,12 +65,13 @@ for (const f of files.filter((f) => pages.has(f))) {
   if (Object.keys(top).length < 5) warn.push(`map ${slug}: only ${Object.keys(top).length} ranked brawlers`);
 }
 
-for (const f of files.filter((f) => /^brawlers__/.test(f))) {
+const starts = [];
+for (const f of files.filter((f) => /^brawlers__[a-z0-9-]+\.html$/.test(f))) {
   const slug = f.replace('brawlers__', '').replace('.html', '');
   if (!stats.overall[slug] && !index[slug]) continue;
   const t = text(await read(f));
   const part = (from, to) => t.split(from)[1]?.split(to)[0] ?? '';
-  const block = part('\nStrong against\n', '\nPercentage points above or below');
+  const block = part('\nStrong against\n', '\nPercentage points above or below'); // counts trophy games too, so only used for team-mates
   const grab = (s) => {
     const o = {};
     for (const m of s.matchAll(/(.+?) ([\d,]+) battles\s+([+−-] ?[\d.]+)/g)) {
@@ -79,13 +80,20 @@ for (const f of files.filter((f) => /^brawlers__/.test(f))) {
     }
     return o;
   };
-  const strong = grab(block.split('Weak against')[0]);
-  const weak = grab((block.split('Weak against')[1] ?? '').split('Best team-mates')[0]);
+  const strong = {}, weak = {}, page = readCounters(await read(`brawlers__${slug}__counters.html`), seen);
+  if (page.list.length && !page.since) throw new Error(`${slug}: the counter page no longer says which days it covers`);
+  if (page.since) starts.push(page.since);
+  const sure = (x) => Math.abs(x.edge) * x.games / (x.games + 800); // a big edge over few games ranks lower
+  for (const x of page.list.sort((a, b) => sure(b) - sure(a))) {
+    const b = slugOf(x.name);
+    if (b && b !== slug && x.edge) (x.edge > 0 ? strong : weak)[b] = { d: x.edge, games: x.games }; else if (!b) warn.push(`${slug}: unknown "${x.name}"`);
+  }
   const mates = grab(block.split('Best team-mates')[1] ?? '');
   stats.brawlers[slug] = { strong, weak, mates };
   if (Object.keys(strong).length + Object.keys(weak).length < 6) warn.push(`${slug}: few matchups parsed`);
 }
 
+stats.counters = { since: starts.sort()[0] ?? null };
 for (const b of Object.keys(stats.overall)) stats.brawlers[b] ??= { strong: {}, weak: {}, mates: {} };
 
 const rated = async (f) => new Set((await readFile(new URL(`../data/${f}`, import.meta.url), 'utf8')).split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t')[0]));

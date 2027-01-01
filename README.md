@@ -74,7 +74,7 @@ To try player tags locally, put `BRAWL_API_KEY=your-key` in a file called `.dev.
 
 ## Updates
 
-The site keeps itself current. Every day, a GitHub Action (`.github/workflows/update.yml`) loads BrawlZone's Ranked page. If the maps changed, or the stats are a week old, it refreshes everything, checks it, and publishes it. That takes about 10 minutes, because it loads one page every 3 seconds to go easy on BrawlZone.
+The site keeps itself current. Every day, a GitHub Action (`.github/workflows/update.yml`) loads BrawlZone's Ranked page. If the maps changed, or the stats are a week old, it refreshes everything, checks it, and publishes it. That takes about 15 minutes, because it loads one page every 3 seconds to go easy on BrawlZone.
 
 If anything looks wrong, like missing maps, impossible win rates or a page that no longer reads right, nothing is published. The site stays as it was and GitHub emails you. To run it yourself, open **Actions**, **Update maps and stats**, **Run workflow**.
 
@@ -90,7 +90,8 @@ Then commit the changed files in `data/` and `web/img/` and push. To get only mi
 
 Scores are in rough win-rate points.
 
-- **Map**: win rate on this map, then the mode, then overall. Counts for less if only a brawler's mains play it
+- **Map**: win rate on this map, then the mode, then overall. For brawlers outside a map's top 10, it uses how much better or worse they do there than on the mode's other maps, measured for every brawler. Counts for less if only a brawler's mains play it
+- **Your rank** (if you choose one): how your rank's results differ, overall and in this mode. Differences that could be luck are mostly ignored
 - **Counters**: matchups into their picks. 998 of 6,105 pairs are real numbers from the last 21 days of Ranked. The rest are estimates, which picked the right winner 75% of the time when tested on hidden pairs
 - **Team-mates**: pairs and trios that win together, plus gaps like no long range or no tank damage
 - **Risk**: strong counters they can still pick
@@ -123,7 +124,9 @@ The tier list averages the Ranked lists of [BrawlZone](https://brawlzone.net/tie
 - Brawlers banned in at least 20% of drafts go up half a tier, and at 40% a whole one.
 - A list is left out if its games are more than a month old or it doesn't say which days it covers.
 
-Stats come from [BrawlZone](https://brawlzone.net), which samples Ranked battles through the official Brawl Stars API. They belong to BrawlZone, so ask them before using this for anything bigger than a personal tool.
+How brawlers compare from map to map comes from [Brawl Time Ninja](https://brawltime.ninja/tier-list/ranked)'s free API. Its rules don't allow handing its numbers out as a download, so only a rounded score is stored here, not its win rates.
+
+The other stats come from [BrawlZone](https://brawlzone.net), which samples Ranked battles through the official Brawl Stars API. They belong to BrawlZone, so ask them before using this for anything bigger than a personal tool.
 
 Brawler and map pictures are Supercell's, downloaded unmodified through [Brawlify](https://brawlapi.com). Supercell's policy allows them in free fan content only, so don't charge for this site.
 

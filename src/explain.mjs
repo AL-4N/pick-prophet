@@ -12,7 +12,8 @@ function mapLines(s, map) {
   if (!s.known) return ['Too new for Ranked stats, so it starts a bit below average.'];
   if (s.top) out.push(`Wins ${s.top.wr.toFixed(1)}% of ${num(s.top.games)} games on ${pretty(map)}, which is #${s.place} there.`);
   else if (!stats.maps[map]) out.push(`${pretty(map)} isn't in Ranked right now, so this comes from its ${mode} and overall win rates.`);
-  else out.push(`Not in the top 10 on ${pretty(map)}. This comes from its ${mode} and overall win rates, plus how well it suits the map's layout.`);
+  else if (s.here === null) out.push(`Not in the top 10 on ${pretty(map)}. This comes from its ${mode} and overall win rates, plus how well it suits the map's layout.`);
+  else out.push(`Not in the top 10 on ${pretty(map)}. In ${mode} it's ${pts(s.modeEdge)} against the average brawler.`, Math.abs(s.here) < 0.3 ? `It does about the same here as on other ${mode} maps.` : `It does ${s.here > 0 ? 'better' : 'worse'} here than on other ${mode} maps (${pts(s.here)}).`);
   if (s.top && s.top.games < 1500) out.push('That isn\'t many games, so the number is pulled towards how it does elsewhere.');
   if (s.raw > 0 && s.trust < 0.95) out.push(`Only ${s.pick.toFixed(1)}% of picks. Mostly mains play it, which makes it look better than it is, so this is cut to ${Math.round(s.trust * 100)}%.`);
   if (Math.abs(s.rankShift) >= 0.1) out.push(`Your rank changes this by ${pts(s.rankShift)}.`);

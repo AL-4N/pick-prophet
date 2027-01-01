@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readPool, readIndex, readCounters, thirdThursday } from '../scripts/pages.mjs';
 import { problems } from '../scripts/check-data.mjs';
+import { mapScores } from '../scripts/mapstats.mjs';
 import { SITES, match, usable, average, recent, pointsAt, ninjaList, banBonus, blend } from '../scripts/tierlists.mjs';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`data/${f}`, import.meta.url), 'utf8'));
@@ -88,6 +89,22 @@ test('win rates become tier points, best first, and only for the ranks asked for
 test('half of a tier comes from the rank, and heavily banned brawlers move up', () => {
   assert.deepEqual([5, 20, 39, 40, 66].map(banBonus), [0, 0.5, 0.5, 1, 1]);
   assert.deepEqual(blend({ a: 5, b: 3, c: 4.8 }, { a: 4, c: 4.8 }, { a: { ban: 12 }, b: { ban: 21 }, c: { ban: 66 } }), { a: 4.5, b: 3.5, c: 5 });
+});
+test('map scores compare a map with the others of its mode, and few picks count for little', () => {
+  const maps = { a: 'heist', b: 'heist', c: 'bounty' }, row = (map, brawler, winRate, picks = 1e6) => ({ map, brawler, winRate, picks });
+  const s = mapScores([row('A', '8-BIT', 0.56), row('B', '8-BIT', 0.48), row('A', 'R-T', 0.48), row('B', 'R-T', 0.56), row('A', 'Nobody', 0.9), row('C', 'R-T', 0.6)], maps, ['8-bit', 'r-t']);
+  assert.deepEqual(s, { a: { '8-bit': 3, 'r-t': -3 }, b: { '8-bit': -3, 'r-t': 3 } }); // 4 points off its usual, three quarters kept. A mode with one map has nothing to compare.
+  const few = mapScores([row('A', '8-BIT', 0.56, 1500), row('B', '8-BIT', 0.48, 1500), row('A', 'R-T', 0.48, 1500), row('B', 'R-T', 0.56, 1500)], maps, ['8-bit', 'r-t']);
+  assert.equal(few.a['8-bit'], 1.5);
+  assert.deepEqual(mapScores([row('A', '8-BIT', 7), row('B', '8-BIT', 0.5, 'x')], maps, ['8-bit']), {});
+});
+test('impossible or missing map and rank scores are never published', () => {
+  const here = { since: good.built, maps: { 'safe-zone': { colt: 2 } } };
+  assert.equal(found((d) => { d.here = here; d.rankModes = { masters: { heist: { colt: -1 } } }; }), '');
+  assert.match(found((d) => { d.here = { ...here, maps: { 'safe-zone': { colt: 200 } } }; }), /map score is impossible/);
+  assert.match(found((d) => { d.here = { ...here, since: '2026-01-01' }; }), /old games/);
+  assert.match(found((d) => { d.rankModes = { masters: { heist: { colt: NaN } } }; }), /masters score/);
+  assert.match(found(() => {}, { ...good, here }), /map scores are missing/);
 });
 test('a tier list only counts if it says which days it covers, and they are recent', () => {
   const now = Date.parse('2026-12-31T20:00:00Z'), since = (name, html, at = now) => SITES.find((s) => s.name === name).since(html, at);

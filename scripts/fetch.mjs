@@ -55,6 +55,7 @@ console.log(`${slugs.size} brawlers`);
 
 for (const m of new Set(Object.values(maps))) await get(`/tier-list/ranked/${m}`);
 for (const r of RANKS) await get(`/tier-list/ranked/rank/${r}`);
+for (const r of RANKS) for (const m of new Set(Object.values(maps))) await get(`/tier-list/ranked/rank/${r}/${m}`);
 for (const [slug, mode] of Object.entries(maps)) await get(`/maps/${mode}/${slug}`);
 for (const s of slugs) await get(`/brawlers/${s}`);
 for (const s of ranked) await get(`/brawlers/${s}/counters`); // Ranked only, with the days it covers

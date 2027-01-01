@@ -63,9 +63,10 @@ export function strength(slug, map, rank) {
     let e = mode[slug] ? shrink(edge(mode, slug), overall, mode[slug].games, 1500) : overall;
     const modeEdge = e;
     const top = info.top[slug];
-    if (top) e = shrink(top.wr - 50, e, top.games, 1500);
+    const here = stats.here?.maps[map]?.[slug] ?? null; // measured: how it does on this map against others of the mode
+    if (top) e = shrink(top.wr - 50, e + (here ?? 0), top.games, 1500);
     else {
-      e += mapFit(slug, map);
+      e += here ?? mapFit(slug, map);
       // The map page lists the top 10, so anyone well played but unlisted did worse than 10th.
       // Early in a season the list is short because most brawlers have too few games yet, which says nothing about them.
       const listed = Object.values(info.top);
@@ -74,9 +75,10 @@ export function strength(slug, map, rank) {
     let rankShift = 0;
     const list = rank && stats.ranks[rank];
     if (list?.[slug]) rankShift = 0.7 * shrink(edge(list, slug) - edge(stats.overall, slug), 0, list[slug].games, 2500);
+    if (rank) rankShift += stats.rankModes?.[rank]?.[info.mode]?.[slug] ?? 0;
     e += rankShift;
     const trust = specialist(all.pick);
-    out = { value: e > 0 ? e * trust : e, raw: e, modeEdge, rankShift, trust, top, place: top ? Object.values(info.top).filter((x) => x.wr > top.wr).length + 1 : null, known: true, pick: all.pick, ban: all.ban };
+    out = { value: e > 0 ? e * trust : e, raw: e, modeEdge, here, rankShift, trust, top, place: top ? Object.values(info.top).filter((x) => x.wr > top.wr).length + 1 : null, known: true, pick: all.pick, ban: all.ban };
   }
   cache.set(key, out);
   return out;
@@ -284,8 +286,9 @@ function explain(p, state) {
   const add = (weight, text) => out.push({ weight, text });
   const s = p.str;
   if (s.top) add(Math.abs(s.value) + 0.5, `#${s.place} on ${mapName}: wins ${s.top.wr.toFixed(1)}% of ${s.top.games.toLocaleString('en-US')} ranked games there`);
-  else if (s.known && s.value > 0.8) add(s.value, `Strong in ${modeName} right now (${pts(s.modeEdge)} vs average)`);
-  else if (s.known && s.value < -1) add(-s.value, `Warning: weak in ${modeName} right now (${pts(s.modeEdge)} vs average)`);
+  else if (s.known && s.value > 0.8 && s.modeEdge > 0.5) add(s.value, `Strong in ${modeName} right now (${pts(s.modeEdge)} vs average)`);
+  else if (s.known && s.value < -1 && s.modeEdge < -0.5) add(-s.value, `Warning: weak in ${modeName} right now (${pts(s.modeEdge)} vs average)`);
+  if (s.known && !s.top && Math.abs(s.here ?? 0) >= 1) add(Math.abs(s.here), s.here > 0 ? `Better on ${mapName} than on other ${modeName} maps (${pts(s.here)})` : `Warning: worse on ${mapName} than on other ${modeName} maps (${pts(s.here)})`);
   if (s.known && s.pick < 0.15) add(6, `Warning: almost nobody plays it in Ranked (${s.pick.toFixed(2)}% of picks), so this is a shaky call`);
   else if (s.known && s.raw > 1.5 && s.trust < 0.75 && !p.me?.practised) add(0.9, `Only ${s.pick.toFixed(1)}% of picks, so mostly mains play it. Skip it if you're not practised`);
   for (const n of p.me?.notes ?? []) add(n.weight, n.text);

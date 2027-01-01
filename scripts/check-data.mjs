@@ -36,12 +36,20 @@ export function problems(next, model, last = null) {
   if (next.lists?.ranks) need(Object.keys(next.ranks).every((r) => Object.keys(next.lists.ranks[r] ?? {}).length >= 80 && Object.values(next.lists.ranks[r]).every((p) => between(p, 1, 5))), 'the tier list for a rank is incomplete');
   if (next.lists) need((Date.parse(next.lists.at) - Date.parse(next.lists.since)) / 864e5 <= 33, 'the averaged tier list uses old games');
 
+  const sane = (x, most) => Object.values(x).every((d) => between(d, -most, most));
+  if (next.here) {
+    need(Object.values(next.here.maps).every((x) => sane(x, 20)), 'a map score is impossible');
+    need((Date.parse(next.built) - Date.parse(next.here.since)) / 864e5 <= 45, 'the map scores use old games');
+  }
+  for (const [r, modes] of Object.entries(next.rankModes ?? {})) need(next.ranks[r] && Object.values(modes).every((x) => sane(x, 15)), `a ${r} score for a mode is impossible`);
+
   if (next.counters) need((Date.parse(next.built) - Date.parse(next.counters.since)) / 864e5 <= 33, 'the counters use old games, or do not say which days they cover');
   need(Object.values(next.brawlers).every((b) => Object.values(b.strong).every((x) => between(x.d, 0, 60) && between(x.games, 1, 1e9)) && Object.values(b.weak).every((x) => between(x.d, -60, 0) && between(x.games, 1, 1e9))), 'a counter has an impossible number');
 
   if (last) {
     need(!last.counters || next.counters, 'the counter dates are missing');
     need(!last.lists || next.lists, 'the averaged tier list is missing');
+    need(!last.here || next.here, 'the map scores are missing');
     const gone = Object.keys(last.overall).filter((b) => !next.overall[b]);
     need(gone.length <= 3, `${gone.length} brawlers disappeared: ${gone.slice(0, 8).join(', ')}`);
     need(pairs(next) >= 0.7 * pairs(last), `${pairs(next)} matchup numbers, down from ${pairs(last)}`);

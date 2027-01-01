@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { stats, traits, mapTraits, mapInfo, pastMaps, brawlers, pretty } from '../../src/data.mjs';
 import { matchup } from '../../src/matchups.mjs';
-import { suggest, suggestBans, scorePick, rankAll, compare, turn } from '../../src/engine.mjs';
+import { suggest, suggestBans, scorePick, rankAll, compare, turn, strength } from '../../src/engine.mjs';
 import { tiers, project, bestMaps, bestTrios } from '../../src/coach.mjs';
 import { explainPick, explainBan } from '../../src/explain.mjs';
 
@@ -42,6 +42,16 @@ test('a full draft works on every map, with reasons that add up', () => {
 test('every brawler can be scored, and tier lists and info pages fill in', () => {
   for (const b of Object.keys(stats.overall)) { assert.ok(Number.isFinite(scorePick(b, state()).total), b); assert.ok(bestMaps(b).length, b); }
   for (const m of ['all', ...Object.values(stats.maps).map((x) => x.mode), ...Object.keys(stats.maps)]) { assert.ok(tiers(m, null).flatMap((t) => t.list).length >= 90, m); if (stats.maps[m]) assert.ok(Array.isArray(bestTrios(m))); }
+});
+test('nearly every brawler has a measured score on every map, and the texts use it', () => {
+  for (const m of Object.keys(stats.maps)) {
+    const x = stats.here?.maps[m]; if (!x) continue; // a brand new map starts without
+    assert.ok(Object.keys(x).length >= 80, m);
+    const low = Object.keys(x).filter((b) => !stats.maps[m].top[b] && stats.overall[b]).sort((a, b) => x[a] - x[b])[0], s = strength(low, m, null);
+    for (const b of brawlers) for (const r of scorePick(b, { map: m, side: 'first', seat: null, bans: [], allies: [], enemies: [], rank: null, owned: null, me: null }).reasons)
+      assert.ok(!/(weak|worse) .*\(\+/.test(r) && !/^(Strong|Better) .*\(−/.test(r), `${b} on ${m}: ${r}`);
+    assert.equal(s.here, x[low]); assert.ok(s.raw <= s.modeEdge + s.here + 1e-9);
+  }
 });
 test('each rank has its own tier list', () => {
   for (const rank of Object.keys(stats.ranks)) {

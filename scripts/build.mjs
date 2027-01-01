@@ -34,6 +34,24 @@ for (const r of RANKS) {
   if (Object.keys(stats.ranks[r]).length < 60) warn.push(`rank ${r}: only ${Object.keys(stats.ranks[r]).length} brawlers`);
 }
 
+// How a rank's results differ from mode to mode, beyond what the mode and the rank already say on their own. Few games are mostly luck,
+// so first measure how much of the spread is real for each rank, then pull every number in by that much.
+const centred = (list) => { const x = Object.values(list), n = x.reduce((s, b) => s + b.games, 0), mid = x.reduce((s, b) => s + b.games * b.wr, 0) / n; return (b) => list[b].wr - mid; };
+stats.rankModes = {};
+for (const r of RANKS) {
+  const rows = [];
+  for (const m of MODES) {
+    const list = tierList(await read(`tier-list__ranked__rank__${r}__${m}.html`)), parts = [stats.modes[m], stats.ranks[r], stats.overall];
+    if (Object.keys(list).length < 60) { warn.push(`rank ${r}, ${m}: only ${Object.keys(list).length} brawlers`); continue; }
+    const [own, mode, rank, all] = [list, ...parts].map(centred);
+    for (const [b, x] of Object.entries(list)) if (parts.every((p) => p[b])) rows.push({ m, b, games: x.games, extra: own(b) - (mode(b) + rank(b) - all(b)) });
+  }
+  const big = rows.filter((x) => x.games >= 300), weigh = (f) => big.reduce((s, x) => s + Math.sqrt(x.games) * f(x), 0) / big.reduce((s, x) => s + Math.sqrt(x.games), 0);
+  const real = big.length ? weigh((x) => x.extra ** 2) - weigh((x) => 2500 / x.games) : 0; // 2500 / games is the spread luck alone gives a win rate
+  if (real <= 0) continue;
+  for (const x of rows) { const d = +(x.extra * x.games / (x.games + 2500 / real)).toFixed(1); if (d) ((stats.rankModes[r] ??= {})[x.m] ??= {})[x.b] = d; }
+}
+
 const files = await readdir(RAW);
 const nameToSlug = {};
 for (const [slug, b] of Object.entries(stats.overall)) nameToSlug[b.name.toLowerCase()] = slug;
@@ -109,6 +127,7 @@ for (const m of Object.keys(stats.maps)) if (!knownMaps.has(m)) warn.push(`NEW M
 stats.past = { ...before.past, ...Object.fromEntries(Object.entries(before.maps ?? {}).map(([m, x]) => [m, x.mode])) };
 for (const m of Object.keys(stats.maps)) delete stats.past[m];
 if (before.lists) stats.lists = before.lists; // refreshed by scripts/tierlists.mjs
+if (before.here) stats.here = before.here; // refreshed by scripts/mapstats.mjs
 stats.names = { ...before.names, ...pool.names };
 await writeFile(new URL('ids.json', RAW), JSON.stringify(Object.fromEntries(Object.entries(index).map(([s, b]) => [s, b.id])))); // for the pictures
 

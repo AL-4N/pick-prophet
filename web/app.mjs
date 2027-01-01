@@ -480,7 +480,7 @@ function mapSheet(map, back = null) {
 let tierRole = null, tierMine = false, tierFull = true;
 const LISTS = stats.lists?.from ?? [];
 const shortDay = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
-const tierTile = (x, back) => h('li', { 'data-b': x.slug }, button([face(x.slug, { size: 44, lazy: true }), h('span', {}, pretty(x.slug))], () => brawlerSheet(x.slug, back), 'tile'));
+const tierTile = (x, back) => h('li', { 'data-b': x.slug }, button([face(x.slug, { size: 44, lazy: true }), h('span', {}, pretty(x.slug))], () => brawlerSheet(x.slug, back), 'tile', { title: pretty(x.slug) }));
 const tierOf = (slug) => tiers('all', rank || null).find((t) => t.list.some((x) => x.slug === slug)).name;
 const mini = (b) => [face(b, { size: 28, lazy: true }), pretty(b)];
 // Best counter, best target, best team-mate, best map and best mode
@@ -488,11 +488,11 @@ function bestList(slug) {
   const b = bestOf(slug), row = (name, value) => (value ? h('div', {}, h('dt', {}, name), h('dd', {}, value)) : null);
   return h('dl', { class: 'bests' }, row('Best counter', b.counter && mini(b.counter.slug)), row('Best against', b.prey && mini(b.prey.slug)), row('Best with', b.mate && mini(b.mate.slug)), row('Best map', pretty(b.map)), row('Best mode', pretty(b.mode)));
 }
-// Under the maps, so the best brawlers right now are one glance away.
+// Everyone at a glance. The window behind the button has each brawler's best counter, team-mate, map and mode.
 function tierPreview() {
   return h('section', { class: 'home-tiers' },
-    h('div', { class: 'home-tiers-head' }, h('h2', { class: 'sr' }, 'Tier list'), h('p', { class: 'gist' }, LISTS.length ? `Average of ${LISTS.length} Ranked tier lists${rank ? ', for your rank' : ''}` : 'Strongest in Ranked'), button('Full tier list', () => tierSheet('all'), 'quiet')),
-    tiers('all', rank || null).slice(0, 2).filter((t) => t.list.length).map((t) => h('div', { class: `tier tier-${t.name}` }, h('h3', {}, t.name), h('ul', {}, t.list.map((x) => tierTile(x, null))))));
+    h('div', { class: 'home-tiers-head' }, h('h2', { class: 'sr' }, 'Tier list'), h('p', { class: 'gist' }, LISTS.length ? `Average of ${LISTS.length} Ranked tier lists${rank ? ', for your rank' : ''}` : 'Strongest in Ranked'), button('Show details', () => { tierFull = true; tierSheet('all'); }, 'quiet')),
+    tiers('all', rank || null).filter((t) => t.list.length).map((t) => h('div', { class: `tier tier-${t.name}` }, h('h3', {}, t.name), h('ul', {}, t.list.map((x) => tierTile(x, null))))));
 }
 function tierSheet(map = stats.maps[draft.map] ? draft.map : 'all', back = null) {
   const again = () => tierSheet(map, back);

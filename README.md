@@ -79,7 +79,7 @@ The update runs once a day on a Mac, because BrawlZone doesn't answer GitHub's s
 
 It works in its own copy of the project, in `~/Library/Application Support/Pick Prophet`. Each day it loads BrawlZone's Ranked page. If the maps changed, a new season started or the stats are a week old, it refreshes everything, checks it, and pushes it to `main`. That takes about 15 minutes, because it loads one page every 3 seconds to go easy on BrawlZone.
 
-If anything looks wrong, like missing maps, impossible win rates or a page that no longer reads right, nothing is published. The site stays as it was and you get a notification on the Mac.
+If anything looks wrong, like missing maps, impossible win rates or a page that no longer reads right, nothing is published. The site stays as it was and you get a notification on the Mac. If the stats still get too old, a small daily check on GitHub (`.github/workflows/check.yml`) fails, and GitHub emails you.
 
 New maps and brawlers work right away with average ratings for their mode or class. For better picks, add a row to `data/maps.tsv` or `data/traits.tsv`. Maps that left Ranked stay on a list, so old drafts and links still open.
 
@@ -119,7 +119,7 @@ How much each part counts is a judgment call, so treat the score as a guide, not
 - `web/img/`: brawler and map pictures
 - `docs/`: the screenshots on this page
 - `scripts/`: downloading stats and pictures, building and checking data, testing picks on newer games, building the site
-- `scripts/auto.mjs`: the daily update
+- `scripts/auto.mjs`: the daily update, and `.github/workflows/check.yml`: the check that it still works
 - `test/`: tests. `test/data/` is a frozen copy of the stats for them, and `test/live/` checks the real ones
 - `data/traits.tsv` and `data/maps.tsv`: hand-made ratings, fine to edit
 

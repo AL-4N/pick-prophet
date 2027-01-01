@@ -1,0 +1,21 @@
+# Emails you if the site's stats get too old, which means the daily update on your computer has stopped working.
+# It only reads this repository. The update itself can't run here, because BrawlZone doesn't answer GitHub's servers.
+name: Check the stats are current
+on:
+  schedule:
+    - cron: '23 9 * * *' # every day at 09:23 UTC
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc }
+      - run: node scripts/due.mjs --late

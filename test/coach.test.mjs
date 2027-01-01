@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stats, brawlers } from '../src/data.mjs';
 import { ORDER, rankAll, turn, compare, versus } from '../src/engine.mjs';
-import { tiers, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard } from '../src/coach.mjs';
+import { tiers, mapsIn, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard } from '../src/coach.mjs';
 
 const state = (o = {}) => ({ map: 'safe-zone', side: 'first', seat: null, bans: [], allies: [], enemies: [], rank: null, owned: null, me: null, ...o });
 const seeded = (n) => () => ((n = (n * 1103515245 + 12345) % 2147483648) / 2147483648);
@@ -76,4 +76,16 @@ test('protective bans beat your favourites, and are never taken or favourites th
   }
   assert.deepEqual(guard(state(), new Set()), []);
   assert.deepEqual(guard(state({ bans: ['colt'] }), new Set(['colt'])), []);
+});
+test('overall and mode tier lists are the average of their maps', () => {
+  assert.equal(mapsIn('all').length, 24);
+  assert.equal(mapsIn('heist').length, 4);
+  assert.deepEqual(mapsIn('safe-zone'), ['safe-zone']);
+  const value = (where, slug) => tiers(where).flatMap((t) => t.list).find((x) => x.slug === slug).value;
+  for (const where of ['all', 'heist']) {
+    const list = tiers(where).flatMap((t) => t.list);
+    assert.equal(list.length, Object.keys(stats.overall).length);
+    assert.ok(list.every((x, i) => !i || list[i - 1].value >= x.value));
+    for (const b of ['bea', 'melodie', 'colt']) assert.ok(Math.abs(value(where, b) - mapsIn(where).reduce((s, m) => s + value(m, b), 0) / mapsIn(where).length) < 1e-9);
+  }
 });

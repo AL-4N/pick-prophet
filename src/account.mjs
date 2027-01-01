@@ -1,10 +1,10 @@
 // Turns a player lookup into something the draft can use: who you can bring, how good you are with them,
 // and which of your saved drafts you won.
-import { stats, brawlers } from './data.mjs';
+import { stats, pastMaps, mapInfo, brawlers } from './data.mjs';
 
 const plain = (s) => String(s).toLowerCase().replace(/&|and/g, '').replace(/[^a-z0-9]/g, '');
 const SLUG = Object.fromEntries(brawlers.map((b) => [plain(b), b]));
-const MAP = Object.fromEntries(Object.keys(stats.maps).map((m) => [plain(m), m]));
+const MAP = Object.fromEntries([...Object.keys(stats.maps), ...pastMaps].map((m) => [plain(m), m]));
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export const RANKED_POWER = 11; // every Ranked rank needs Power 11 since November 2026
 
@@ -84,7 +84,7 @@ const same = (a, b) => a.length === b.length && [...a].sort().join() === [...b].
 // Best-of-three rounds show up as separate battles with the same six brawlers, so put them back together.
 export function matches(battles) {
   const out = [];
-  for (const b of battles.filter((x) => x.ranked && x.map).sort((x, y) => x.at - y.at)) {
+  for (const b of battles.filter((x) => x.ranked && mapInfo(x.map)).sort((x, y) => x.at - y.at)) {
     const last = out.at(-1);
     const m = last && last.map === b.map && same(last.allies, b.us) && same(last.enemies, b.them) && b.at - last.end < 15 * 60e3 ? last
       : (out.push({ at: b.at, end: b.at, map: b.map, allies: b.us, enemies: b.them, me: b.me, won: 0, lost: 0 }), out.at(-1));

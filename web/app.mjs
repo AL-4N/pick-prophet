@@ -1,8 +1,8 @@
-import { stats, traits, mapTraits, brawlers, pretty } from './src/data.mjs';
+import { stats, traits, mapTraits, mapInfo, pastMaps, brawlers, pretty } from './src/data.mjs';
 import { suggest, suggestBans, rankAll, scorePick, compare, prepare, turn, versus, seats, yours, ORDER } from './src/engine.mjs';
-import { tiers, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard, TELLING, CLOSE as NEAR } from './src/coach.mjs';
+import { tiers, mapsIn, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard, TELLING, CLOSE as NEAR } from './src/coach.mjs';
 import { explainPick, explainLead, explainGap, explainBan, theirReasons } from './src/explain.mjs';
-import { helpTexts } from './src/help.mjs';
+import { helpTexts, freshness } from './src/help.mjs';
 import { pack, unpack, join } from './backup.mjs';
 import { findBrawler } from './src/names.mjs';
 import { h, button, pts, face, mapPicture, store } from './ui.mjs';
@@ -12,14 +12,15 @@ import { cleanTag, readAccount, readBattles, mergeBattles, playable, comfort, ta
 
 const $ = (id) => document.getElementById(id);
 const app = $('app');
-const MODES = ['gem-grab', 'brawl-ball', 'heist', 'bounty', 'hot-zone', 'knockout'];
+const pool = Object.keys(stats.maps); // in Ranked right now
+const MODES = [...new Set(['gem-grab', 'brawl-ball', 'heist', 'bounty', 'hot-zone', 'knockout', ...pool.map((m) => stats.maps[m].mode)])].filter((mode) => pool.some((m) => stats.maps[m].mode === mode));
 const ROLES = [['damage', 'Damage'], ['tank', 'Tanks'], ['assassin', 'Assassins'], ['marksman', 'Marksmen'], ['controller', 'Controllers'], ['support', 'Supports'], ['artillery', 'Throwers']];
 const ROLE_NAME = { damage: 'Damage', tank: 'Tank', assassin: 'Assassin', marksman: 'Marksman', controller: 'Controller', support: 'Support', artillery: 'Thrower' };
 const MAX_BANS = 6;
 const KEYS = 6; // number keys; no brawler name starts with 1 to 6
 const ENOUGH = 500; // fewer games than this on one map is mostly luck, so leave it off the map's list
 const touch = matchMedia('(pointer: coarse)').matches;
-const known = { maps: Object.keys(stats.maps), brawlers, ranks: Object.keys(stats.ranks) };
+const known = { maps: [...pool, ...pastMaps], brawlers, ranks: Object.keys(stats.ranks) };
 const HELP = helpTexts({ CLEAR });
 const mineNow = () => yours(draft);
 const byName = (a, b) => pretty(a).localeCompare(pretty(b));
@@ -70,7 +71,7 @@ const newDraft = (map = null) => change((d) => Object.assign(d, fresh(), { share
 const maxBans = () => (draft.practice ? 3 : MAX_BANS); // in practice the other three come from the bots
 const counts = () => !draft.shared && !draft.practice; // does this draft belong in your history?
 const botTurn = () => { const t = turn(draft); return draft.practice && draft.phase === 'picks' && !t.done && !(t.mine && mineNow()); };
-function startPractice(map = known.maps[Math.floor(Math.random() * known.maps.length)]) {
+function startPractice(map = pool[Math.floor(Math.random() * pool.length)]) {
   const side = Math.random() < 0.5 ? 'first' : 'second';
   change((d) => Object.assign(d, fresh(), { shared: false, practice: true, map, phase: 'bans', side, seat: seats(side)[Math.floor(Math.random() * 3)] }));
 }
@@ -170,35 +171,45 @@ function compareSheet(a, b, back = null) {
 }
 function mapSheet(map, back = null) {
   const again = () => mapSheet(map, back);
-  const top = Object.entries(stats.maps[map].top).filter(([, s]) => s.games >= ENOUGH).sort((a, b) => b[1].wr - a[1].wr);
+  const info = mapInfo(map), top = Object.entries(info.top).filter(([, s]) => s.games >= ENOUGH).sort((a, b) => b[1].wr - a[1].wr);
   sheetFrom(back, pretty(map), h('div', { class: 'mapsheet' }, mapPicture(map),
-    h('div', {}, h('p', {}, `${pretty(stats.maps[map].mode)}${mapTraits[map].tip ? `: ${mapTraits[map].tip}` : ''}`),
+    h('div', {}, h('p', {}, `${pretty(info.mode)}${mapTraits[map].tip ? `: ${mapTraits[map].tip}` : ''}`),
       h('h3', {}, `Highest win rates here (${ENOUGH}+ games)`),
+      !top.length ? h('p', { class: 'gist' }, stats.maps[map] ? 'Not enough games here yet. Until then, scores use win rates in this mode.' : "This map isn't in Ranked right now.") : null,
       h('ol', { class: 'tops' }, top.map(([b, s]) => h('li', {}, face(b, { size: 36 }), h('span', { class: 'who' }, pretty(b)), h('span', { class: 'score' }, `${s.wr.toFixed(1)}%`), h('span', { class: 'gist' }, `${s.games.toLocaleString('en-US')} games`)))),
-      h('h3', {}, 'Best trios here'),
+      info.trios.length ? [h('h3', {}, 'Best trios here'),
       h('ul', { class: 'trios' }, bestTrios(map).map((t) => h('li', {}, t.team.map((b) => face(b, { size: 36, label: true })), h('span', { class: 'score' }, `${t.wr.toFixed(0)}%`), h('span', { class: 'gist' }, `${t.games.toLocaleString('en-US')} games`)))),
-      h('p', { class: 'gist' }, 'Few games each, so take these lightly.'),
-      button('Full tier list', () => tierSheet(map, again), 'quiet more'))));
+      h('p', { class: 'gist' }, 'Few games each, so take these lightly.')] : null,
+      stats.maps[map] ? button('Full tier list', () => tierSheet(map, again), 'quiet more') : null)));
 }
 let tierRole = null, tierMine = false;
-function tierSheet(map = draft.map ?? history[0]?.map ?? known.maps[0], back = null) {
-  const again = () => tierSheet(map, back);
-  const pick = h('select', { id: 'tier-map', on: { change: (e) => tierSheet(e.target.value, back) } }, MODES.map((mode) => h('optgroup', { label: pretty(mode) }, known.maps.filter((m) => stats.maps[m].mode === mode).sort().map((m) => h('option', { value: m, selected: m === map }, pretty(m))))));
+const whereName = (where) => (where === 'all' ? 'all Ranked maps' : pretty(where));
+const tierTile = (x, where, back) => h('li', {}, button([face(x.slug, { size: 44, lazy: true }), h('span', {}, pretty(x.slug))], () => brawlerSheet(x.slug, back), 'tile', { title: `${pts(x.value)} on ${whereName(where)}` }));
+// Under the maps, so the best brawlers right now are one glance away.
+function tierPreview() {
+  return h('section', { class: 'now' },
+    h('div', { class: 'now-head' }, h('h2', {}, 'Tier list'), button('Full tier list', () => tierSheet('all'), 'quiet')),
+    h('p', { class: 'gist' }, `The strongest brawlers across all ${pool.length} Ranked maps${rank ? ', at your rank' : ''}.`),
+    tiers('all', rank || null).slice(0, 2).filter((t) => t.list.length).map((t) => h('div', { class: `tier tier-${t.name}` }, h('h3', {}, t.name), h('ul', {}, t.list.map((x) => tierTile(x, 'all', null))))));
+}
+function tierSheet(map = stats.maps[draft.map] ? draft.map : 'all', back = null) {
+  const again = () => tierSheet(map, back), option = (value, text) => h('option', { value, selected: value === map }, text);
+  const pick = h('select', { id: 'tier-map', on: { change: (e) => tierSheet(e.target.value, back) } }, option('all', 'All maps'), MODES.map((mode) => h('optgroup', { label: pretty(mode) }, option(mode, `All ${pretty(mode)}`), pool.filter((m) => stats.maps[m].mode === mode).sort().map((m) => option(m, pretty(m))))));
   const show = (b) => (!tierRole || traits[b].role === tierRole) && (!tierMine || owned.has(b));
   const row = (t) => {
     const list = t.list.filter((x) => show(x.slug));
     return h('div', { class: `tier tier-${t.name}` }, h('h3', {}, t.name),
-      list.length ? h('ul', {}, list.map((x) => h('li', {}, button([face(x.slug, { size: 44, lazy: true }), h('span', {}, pretty(x.slug))], () => brawlerSheet(x.slug, again), 'tile', { title: `${pts(x.value)} on ${pretty(map)}` })))) : h('p', { class: 'gist' }, 'Nobody'));
+      list.length ? h('ul', {}, list.map((x) => tierTile(x, map, again))) : h('p', { class: 'gist' }, 'Nobody'));
   };
   const all = tiers(map, rank || null), weak = all.at(-1);
   sheetFrom(back, 'Tier list',
-    h('div', { class: 'tier-tools' }, h('label', { for: 'tier-map', class: 'sr' }, 'Map'), pick,
+    h('div', { class: 'tier-tools' }, h('label', { for: 'tier-map', class: 'sr' }, 'Map or mode'), pick,
       help('tiers', again),
       owned.size ? button('Only mine', () => { tierMine = !tierMine; again(); }, 'role', { 'aria-pressed': String(tierMine) }) : null),
     h('div', { class: 'roles', role: 'group', 'aria-label': 'Show one class' }, ROLES.map(([k, label]) => button(label, () => { tierRole = tierRole === k ? null : k; again(); }, 'role', { 'aria-pressed': String(tierRole === k) }))),
     all.slice(0, -1).map(row),
     h('details', { class: 'weak' }, h('summary', {}, `D tier, ${weak.list.filter((x) => show(x.slug)).length} brawlers`), row(weak)),
-    h('p', { class: 'gist' }, `From Ranked win rates on this map, then ${pretty(stats.maps[map].mode)}, then overall${rank ? ', shifted to your rank' : ''}. It doesn't know who's banned or picked, so in a draft go by the suggestions.`));
+    h('p', { class: 'gist' }, `${stats.maps[map] ? `From Ranked win rates on this map, then ${pretty(stats.maps[map].mode)}, then overall` : `The average over ${map === 'all' ? `all ${pool.length} Ranked maps` : `the ${mapsIn(map).length} ${pretty(map)} maps`}, so some brawlers rank higher on single maps`}${rank ? ', shifted to your rank' : ''}. It doesn't know who's banned or picked, so in a draft go by the suggestions.`));
 }
 function brawlerSheet(slug, back = null) {
   const again = () => brawlerSheet(slug, back);
@@ -209,7 +220,8 @@ function brawlerSheet(slug, back = null) {
     return l.length ? h('section', {}, h('h3', {}, title), h('ul', { class: 'who-list' }, l.map(([o, x]) => h('li', {}, button([face(o, { size: 44 }), h('span', {}, pretty(o)), h('span', { class: `tile-score ${x.d > 0 ? 'good' : 'poor'}` }, pts(x.d))], () => brawlerSheet(o, again), 'tile'))))) : null; };
   sheetFrom(back, pretty(slug),
     h('div', { class: 'about' }, face(slug, { size: 96 }), h('div', {},
-      h('p', {}, h('strong', {}, ROLE_NAME[traits[slug].role])),
+      h('p', {}, h('strong', {}, ROLE_NAME[traits[slug].role] ?? 'New')),
+      traits[slug].conf === 0 ? h('p', { class: 'gist' }, "New here, so where there's no data yet its strengths are guessed from its class.") : null,
       h('p', {}, all ? `Wins ${all.wr.toFixed(1)}% of Ranked games. In ${all.pick.toFixed(1)}% of picks and banned in ${all.ban.toFixed(0)}% of drafts.` : 'Too new for Ranked stats.'),
       mine ? h('p', { class: 'gist' }, `Yours is Power ${mine.power} with a best of ${mine.best.toLocaleString('en-US')} trophies.`) : null,
       all ? button(favs.has(slug) ? '★ Favourite' : 'Add to favourites', () => { const next = new Set(favs); if (!next.delete(slug)) next.add(slug); setFavs(next); again(); }, `quiet ${favs.has(slug) ? 'is-fav' : ''}`, { 'aria-pressed': String(favs.has(slug)) }) : null)),
@@ -247,18 +259,20 @@ const resultButtons = (x, act) => h('div', { class: 'result', role: 'group', 'ar
 // ---------- pieces ----------
 function mapScreen() {
   const choose = (m) => (practising ? startPractice(m) : change((d) => { d.map = m; d.phase = 'bans'; }));
-  const recent = [...new Set(history.map((x) => x.map))].slice(0, 4);
+  const recent = [...new Set(history.map((x) => x.map))].filter((m) => stats.maps[m]).slice(0, 4);
   return h('section', { class: 'maps' },
     h('div', { class: 'maps-head' }, h('h2', {}, practising ? 'Practice on which map?' : 'Which map is it?'),
       h('div', { class: 'maps-tools' }, practising
         ? [button('Random map', () => startPractice(), 'solid'), button('Cancel', () => { practising = false; render(); }, 'quiet')]
-        : [past.length ? button('Back to last draft', undo, 'quiet') : null, button('Practice draft', () => { practising = true; render(); }, 'quiet'), button('Tier list', () => tierSheet(), 'quiet')])),
+        : [past.length ? button('Back to last draft', undo, 'quiet') : null, button('Practice draft', () => { practising = true; render(); }, 'quiet'), button('Tier list', () => tierSheet('all'), 'quiet')])),
+    h('p', { class: 'fresh' }, freshness(stats)),
     practising ? h('p', { class: 'lead' }, "Draft against bots. You get a random side and pick, and at the end you see how close you were to the best choice.") : null,
     recent.length ? h('div', { class: 'recent' }, h('h3', {}, 'Played lately'), recent.map((m) => button([mapPicture(m, 'small'), h('span', {}, pretty(m))], () => choose(m), 'quiet'))) : null,
     h('div', { class: 'modes' }, MODES.map((mode) => h('div', { class: 'mode' },
       h('h3', {}, pretty(mode)),
-      known.maps.filter((m) => stats.maps[m].mode === mode).sort().map((m) =>
-        button([mapPicture(m), h('span', {}, pretty(m))], () => choose(m), 'map'))))));
+      pool.filter((m) => stats.maps[m].mode === mode).sort().map((m) =>
+        button([mapPicture(m), h('span', {}, pretty(m))], () => choose(m), 'map'))))),
+    practising ? null : tierPreview());
 }
 
 function board() {
@@ -287,7 +301,7 @@ function board() {
       button(mapPicture(draft.map), () => mapSheet(draft.map), 'minimap', { 'aria-label': `See ${pretty(draft.map)} and who wins there` }),
       h('div', { class: 'say' },
         h('h2', { 'aria-live': 'polite' }, title),
-        h('p', {}, `${draft.practice ? 'Practice on ' : ''}${pretty(draft.map)}, ${pretty(stats.maps[draft.map].mode)}${mapTraits[draft.map].tip ? `: ${mapTraits[draft.map].tip}` : ''}`),
+        h('p', {}, `${draft.practice ? 'Practice on ' : ''}${pretty(draft.map)}, ${pretty(mapInfo(draft.map).mode)}${!stats.maps[draft.map] ? ": not in Ranked right now, so this goes by the mode's win rates" : mapTraits[draft.map].tip ? `: ${mapTraits[draft.map].tip}` : ''}`),
         !banning && n >= TELLING && !t.done && (!draft.practice || draft.hint) ? meter() : null),
       h('div', { class: 'tools' },
         past.length ? button('Undo', undo, 'ghost') : null,

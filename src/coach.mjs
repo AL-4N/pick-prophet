@@ -1,17 +1,20 @@
 // Everything built on top of the scoring: tier lists, pick reviews and the practice bots.
-import { stats } from './data.mjs';
+import { stats, mapInfo } from './data.mjs';
 import { ORDER, strength, rankAll, scorePick, suggestBans, yours, turn, compare, threatsTo } from './engine.mjs';
 
 // ---------- tier lists ----------
 export const TIERS = [['S', 3], ['A', 1.5], ['B', 0], ['C', -2], ['D', -Infinity]];
-export function tiers(map, rank = null) {
-  const list = Object.keys(stats.overall).map((slug) => ({ slug, value: strength(slug, map, rank).value })).sort((a, b) => b.value - a.value);
+// "where" is one map, a mode, or "all" for every Ranked map. Modes and "all" average their maps, so being great on one map isn't enough.
+export const mapsIn = (where) => (mapInfo(where) ? [where] : Object.keys(stats.maps).filter((m) => where === 'all' || stats.maps[m].mode === where));
+export function tiers(where, rank = null) {
+  const maps = mapsIn(where);
+  const list = Object.keys(stats.overall).map((slug) => ({ slug, value: maps.reduce((s, m) => s + strength(slug, m, rank).value, 0) / maps.length })).sort((a, b) => b.value - a.value);
   return TIERS.map(([name, from], i) => ({ name, list: list.filter((x) => x.value >= from && (!i || x.value < TIERS[i - 1][1])) }));
 }
 export const bestMaps = (slug, rank = null, count = 4) => Object.keys(stats.maps)
   .map((map) => ({ map, value: strength(slug, map, rank).value })).sort((a, b) => b.value - a.value).slice(0, count);
 // Small samples swing wildly, so a trio with 70 games has to win a lot more than one with 700.
-export const bestTrios = (map, count = 3) => [...stats.maps[map].trios].sort((a, b) => sure(b) - sure(a)).slice(0, count);
+export const bestTrios = (map, count = 3) => [...mapInfo(map).trios].sort((a, b) => sure(b) - sure(a)).slice(0, count);
 const sure = (t) => (t.wr - 50) * t.games / (t.games + 300);
 
 // ---------- pick review ----------

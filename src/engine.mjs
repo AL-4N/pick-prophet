@@ -1,6 +1,6 @@
 // Scores every available brawler for the current draft. Every term is in rough win-rate points,
 // and the reasons are written from those same terms, so the explanation can't disagree with the pick.
-import { stats, traits, mapTraits, brawlers, pretty } from './data.mjs';
+import { stats, traits, mapTraits, brawlers, pretty, mapInfo } from './data.mjs';
 import { matchup, REASON } from './matchups.mjs';
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -32,9 +32,9 @@ function edge(list, slug) {
 
 const modeMeans = {};
 function mapShape(slug) {
-  const mode = stats.maps[slug].mode;
+  const mode = mapInfo(slug).mode;
   if (!modeMeans[mode]) {
-    const same = Object.keys(stats.maps).filter((m) => stats.maps[m].mode === mode).map((m) => mapTraits[m]);
+    const now = Object.keys(stats.maps).filter((m) => stats.maps[m].mode === mode), same = (now.length ? now : [slug]).map((m) => mapTraits[m]);
     modeMeans[mode] = Object.fromEntries(['open', 'wall', 'bush'].map((k) => [k, same.reduce((s, m) => s + m[k], 0) / same.length]));
   }
   const m = mapTraits[slug], avg = modeMeans[mode];
@@ -53,12 +53,12 @@ const cache = new Map();
 export function strength(slug, map, rank) {
   const key = `${slug}|${map}|${rank ?? ''}`;
   if (cache.has(key)) return cache.get(key);
-  const info = stats.maps[map];
+  const info = mapInfo(map);
   const all = stats.overall[slug];
   let out;
   if (!all) out = { value: -1.5, known: false };
   else {
-    const mode = stats.modes[info.mode];
+    const mode = stats.modes[info.mode] ?? {};
     const overall = shrink(edge(stats.overall, slug), 0, all.games, 1500);
     let e = mode[slug] ? shrink(edge(mode, slug), overall, mode[slug].games, 1500) : overall;
     const modeEdge = e;
@@ -67,8 +67,9 @@ export function strength(slug, map, rank) {
     else {
       e += mapFit(slug, map);
       // The map page lists the top 10, so anyone well played but unlisted did worse than 10th.
-      const tenth = Math.min(...Object.values(info.top).map((x) => x.wr)) - 50;
-      if ((mode[slug]?.games ?? 0) > 3000) e = Math.min(e, tenth);
+      // Early in a season the list is short because most brawlers have too few games yet, which says nothing about them.
+      const listed = Object.values(info.top);
+      if (listed.length >= 8 && info.battles > 20000 && (mode[slug]?.games ?? 0) > 3000) e = Math.min(e, Math.min(...listed.map((x) => x.wr)) - 50);
     }
     let rankShift = 0;
     const list = rank && stats.ranks[rank];
@@ -87,7 +88,7 @@ function quirkOf(a, b, map) {
   let list = quirks.get(map);
   if (!list) {
     quirks.set(map, list = new Map());
-    for (const x of stats.maps[map].duels) for (const [k, sign] of [[`${x.a}|${x.b}`, 1], [`${x.b}|${x.a}`, -1]]) if (!list.has(k)) list.set(k, clamp(sign * x.d * x.games / (x.games + 600), -4, 4));
+    for (const x of mapInfo(map).duels) for (const [k, sign] of [[`${x.a}|${x.b}`, 1], [`${x.b}|${x.a}`, -1]]) if (!list.has(k)) list.set(k, clamp(sign * x.d * x.games / (x.games + 600), -4, 4));
   }
   return list.size ? list.get(`${a}|${b}`) : undefined;
 }
@@ -116,7 +117,7 @@ export function duo(a, b) {
 function trioBonus(slug, allies, map, taken) {
   if (!allies.length) return { value: 0 };
   let best = { value: 0 };
-  for (const t of stats.maps[map].trios) {
+  for (const t of mapInfo(map).trios) {
     if (!t.team.includes(slug) || !allies.every((x) => t.team.includes(x))) continue;
     if (t.team.some((x) => x !== slug && !allies.includes(x) && taken.has(x))) continue; // third member banned or picked
     const v = Math.min(2, 0.2 * (t.wr - 50) * t.games / (t.games + 300)) * (allies.length === 2 ? 1 : 0.6);
@@ -127,7 +128,7 @@ function trioBonus(slug, allies, map, taken) {
 
 // ---------- 4. Does the team still make sense? ----------
 export function holes(team, enemies, map) {
-  const T = team.map((s) => traits[s]), M = mapTraits[map], mode = stats.maps[map].mode;
+  const T = team.map((s) => traits[s]), M = mapTraits[map], mode = mapInfo(map).mode;
   const left = 3 - team.length, max = (k) => Math.max(0, ...T.map((t) => t[k]));
   const out = [];
   // Missing things can still be fixed by later picks, so they cost less early on.
@@ -277,7 +278,7 @@ export function compare(state) {
 const pts = (x) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1)}`;
 function explain(p, state) {
   const out = [];
-  const M = stats.maps[state.map], mapName = pretty(state.map), modeName = pretty(M.mode);
+  const M = mapInfo(state.map), mapName = pretty(state.map), modeName = pretty(M.mode);
   const add = (weight, text) => out.push({ weight, text });
   const s = p.str;
   if (s.top) add(Math.abs(s.value) + 0.5, `#${s.place} on ${mapName}: wins ${s.top.wr.toFixed(1)}% of ${s.top.games.toLocaleString('en-US')} ranked games there`);
@@ -302,5 +303,6 @@ function explain(p, state) {
     if (p.danger.value >= 1.5) add(p.danger.value, `Risk: they can still answer with ${t}`);
     else add(0.4, `Hard to counter from what's left (watch for ${t})`);
   }
+  if (!out.length) add(0, 'Nothing stands out either way, so it scores about average');
   return out.sort((a, b) => b.weight - a.weight).slice(0, p.me ? 5 : 4).map((x) => x.text);
 }

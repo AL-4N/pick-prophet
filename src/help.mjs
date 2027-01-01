@@ -39,6 +39,16 @@ export const helpTexts = ({ CLEAR }) => ({
     'They come from real Ranked games where there are enough. The rest are estimated from both kits.',
     'Use it to choose who to fight and who to avoid.']],
   tiers: ['What the tiers mean', [
-    `S: ${from.S} points or more above average on this map. A: ${from.A} to ${from.S}. B: ${from.B} to ${from.A}. C: down to ${String(from.C).replace('-', '−')}. D: lower than that.`,
-    "It's how strong each one is on this map before anyone picks. Once a draft starts, counters and team-mates can change a lot."]],
+    `S: ${from.S} points or more above average. A: ${from.A} to ${from.S}. B: ${from.B} to ${from.A}. C: down to ${String(from.C).replace('-', '−')}. D: lower than that.`,
+    "It's how strong each one is before anyone picks. Once a draft starts, counters and team-mates can change a lot.",
+    "The lists for a mode or for all maps are averages, so a brawler who's great on one map and poor on the rest lands in the middle. For a draft, choose the map you're on."]],
 });
+
+// ---------- how fresh the maps and stats are ----------
+const day = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+export function freshness({ built, season }, now = Date.now()) {
+  const old = now - Date.parse(`${built}T12:00:00Z`) > 14 * 864e5;
+  if (season?.ends && now > Date.parse(`${season.ends}T12:00:00Z`)) return `A new Ranked season started on ${day(season.ends)}, so some of these maps may have changed. Stats are from ${day(built)}.`;
+  if (old) return `These maps and stats are from ${day(built)}, so they may be out of date.`;
+  return `${season?.ends ? `Ranked maps until ${day(season.ends)}. ` : ''}Stats from ${day(built)}.`;
+}

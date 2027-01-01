@@ -1,19 +1,10 @@
-// Turns the cached pages into data/stats.json. Fails loudly if a page stops looking the way it should.
-import { readFile, readdir, writeFile } from 'node:fs/promises';
-import { MODES, RANKS } from './pages.mjs';
+// Turns the saved pages into data/stats.json. Fails loudly if a page stops looking the way it should.
+import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { RANKS, text, readPool, readIndex } from './pages.mjs';
 
 const RAW = new URL('../data/raw/', import.meta.url);
 const read = (n) => readFile(new URL(n, RAW), 'utf8').catch(() => '');
 const num = (s) => Number(String(s).replaceAll(',', '').replace('−', '-').replace(/[+%\s]/g, ''));
-
-function text(html) {
-  return html
-    .replace(/<(script|style|svg|head)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<\/(p|div|li|h\d|tr|section|a|dd|dt)>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ')
-    .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
-}
 
 function tierList(html) {
   const s = [...html.matchAll(/self\.__next_f\.push\(\[1,"([\s\S]*?)"\]\)/g)].map((m) => m[1]).join('').replaceAll('\\"', '"');
@@ -26,7 +17,11 @@ function tierList(html) {
 }
 
 const warn = [];
-const stats = { source: 'brawlzone.net (sampled Ranked battles via the official Supercell API)', built: new Date().toISOString().slice(0, 10), overall: {}, modes: {}, ranks: {}, maps: {}, brawlers: {} };
+const before = JSON.parse(await readFile(new URL('../data/stats.json', import.meta.url), 'utf8').catch(() => '{}'));
+const seen = (await stat(new URL('ranked.html', RAW))).mtimeMs; // when the pages were saved, not when this runs
+const pool = readPool(await read('ranked.html'), seen), index = readIndex(await read('brawlers.html'));
+const MODES = [...new Set(Object.values(pool.maps))];
+const stats = { source: 'brawlzone.net (sampled Ranked battles via the official Supercell API)', built: new Date(seen).toISOString().slice(0, 10), season: { ends: pool.ends, maps: pool.size }, overall: {}, modes: {}, ranks: {}, maps: {}, brawlers: {} };
 
 stats.overall = tierList(await read('tier-list__ranked.html'));
 if (Object.keys(stats.overall).length < 90) throw new Error('overall ranked list did not parse');
@@ -42,11 +37,12 @@ for (const r of RANKS) {
 const files = await readdir(RAW);
 const nameToSlug = {};
 for (const [slug, b] of Object.entries(stats.overall)) nameToSlug[b.name.toLowerCase()] = slug;
-nameToSlug['larry & lawrie'] = 'larry-lawrie'; nameToSlug.rey = 'rey'; nameToSlug.ruby = 'ruby';
+for (const [slug, b] of Object.entries(index)) nameToSlug[b.name.toLowerCase()] ??= slug;
+nameToSlug['larry & lawrie'] = 'larry-lawrie';
 const slugOf = (n) => nameToSlug[n.toLowerCase().trim()];
 
-const pool = new Set([...(await read('ranked.html')).matchAll(/href="\/maps\/([a-z0-9-]+)\/([a-z0-9-]+)"/g)].map((m) => `maps__${m[1]}__${m[2]}.html`));
-for (const f of files.filter((f) => pool.has(f))) {
+const pages = new Set(Object.entries(pool.maps).map(([slug, mode]) => `maps__${mode}__${slug}.html`));
+for (const f of files.filter((f) => pages.has(f))) {
   const [, mode, slug] = f.replace('.html', '').split('__');
   const t = text(await read(f));
   const top = {};
@@ -71,6 +67,7 @@ for (const f of files.filter((f) => pool.has(f))) {
 
 for (const f of files.filter((f) => /^brawlers__/.test(f))) {
   const slug = f.replace('brawlers__', '').replace('.html', '');
+  if (!stats.overall[slug] && !index[slug]) continue;
   const t = text(await read(f));
   const part = (from, to) => t.split(from)[1]?.split(to)[0] ?? '';
   const block = part('\nStrong against\n', '\nPercentage points above or below');
@@ -89,10 +86,22 @@ for (const f of files.filter((f) => /^brawlers__/.test(f))) {
   if (Object.keys(strong).length + Object.keys(weak).length < 6) warn.push(`${slug}: few matchups parsed`);
 }
 
+for (const b of Object.keys(stats.overall)) stats.brawlers[b] ??= { strong: {}, weak: {}, mates: {} };
+
 const rated = async (f) => new Set((await readFile(new URL(`../data/${f}`, import.meta.url), 'utf8')).split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t')[0]));
 const knownBrawlers = await rated('traits.tsv'), knownMaps = await rated('maps.tsv');
-for (const b of Object.keys(stats.overall)) if (!knownBrawlers.has(b)) warn.push(`NEW BRAWLER ${b}: add a row to data/traits.tsv or it won't be suggested`);
-for (const m of Object.keys(stats.maps)) if (!knownMaps.has(m)) warn.push(`NEW MAP ${m}: add a row to data/maps.tsv for layout bonuses`);
+// Anything new works right away with average ratings. A row by hand makes it better.
+stats.unrated = {};
+for (const b of new Set([...Object.keys(stats.overall), ...Object.keys(index)])) if (!knownBrawlers.has(b)) {
+  stats.unrated[b] = index[b]?.role ?? 'damage';
+  warn.push(`NEW BRAWLER ${b}: using average ${stats.unrated[b]} ratings until it has a row in data/traits.tsv`);
+}
+for (const m of Object.keys(stats.maps)) if (!knownMaps.has(m)) warn.push(`NEW MAP ${m}: using an average layout until it has a row in data/maps.tsv`);
+// Maps that left the pool stay on a list with their mode, so old drafts on them still open.
+stats.past = { ...before.past, ...Object.fromEntries(Object.entries(before.maps ?? {}).map(([m, x]) => [m, x.mode])) };
+for (const m of Object.keys(stats.maps)) delete stats.past[m];
+stats.names = { ...before.names, ...pool.names };
+await writeFile(new URL('ids.json', RAW), JSON.stringify(Object.fromEntries(Object.entries(index).map(([s, b]) => [s, b.id])))); // for the pictures
 
 await writeFile(new URL('../data/stats.json', import.meta.url), JSON.stringify(stats));
 const pairs = Object.values(stats.brawlers).reduce((n, b) => n + Object.keys(b.strong).length + Object.keys(b.weak).length, 0);

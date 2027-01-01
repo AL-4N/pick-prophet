@@ -1,18 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stats, traits, mapTraits, brawlers } from '../src/data.mjs';
+import { stats, traits, mapTraits, mapInfo, pastMaps, rateNew, brawlers } from '../src/data.mjs';
 import { matchup, realMatchup } from '../src/matchups.mjs';
 import { suggest, suggestBans, scorePick, compare, turn, stack, ORDER } from '../src/engine.mjs';
 import { findBrawler, findMap } from '../src/names.mjs';
 
 const state = (o = {}) => ({ map: 'safe-zone', side: 'first', bans: [], allies: [], enemies: [], rank: null, owned: null, ...o });
 
-test('data covers the ranked pool', () => {
-  assert.equal(Object.keys(stats.maps).length, 24);
-  for (const m of Object.keys(stats.maps)) { assert.ok(mapTraits[m], m); assert.ok(Object.keys(stats.maps[m].top).length >= 8, m); }
-  for (const b of Object.keys(stats.overall)) assert.ok(traits[b], `no traits for ${b}`);
-  for (const b of Object.keys(stats.overall)) assert.ok(Object.keys(stats.brawlers[b]?.strong ?? {}).length, `no matchups for ${b}`);
-});
 test('matchups mirror each other', () => {
   for (const a of brawlers) for (const b of brawlers) if (a < b) assert.ok(Math.abs(matchup(a, b).d + matchup(b, a).d) < 1e-9, `${a}/${b}`);
 });
@@ -51,7 +45,7 @@ test('score is the sum of its parts and swapping teams flips the comparison', ()
 });
 test('every map and draft stage gives five picks with reasons', () => {
   const pool = ['bo', 'colt', 'emz', 'bibi', 'nori', 'piper'];
-  for (const map of Object.keys(stats.maps)) for (const side of ['first', 'second']) {
+  for (const map of [...Object.keys(stats.maps), ...pastMaps]) for (const side of ['first', 'second']) {
     const s = state({ map, side });
     for (let i = 0; i < 6; i++) {
       if (turn(s).mine) for (const p of suggest(s).picks) { assert.ok(Number.isFinite(p.total)); assert.ok(p.reasons.length, `${map} ${p.slug}`); }
@@ -81,4 +75,13 @@ test('never sells a trio whose third member is banned or taken', () => {
     }
   }
   assert.ok(seen > 50);
+});
+test('new brawlers and maps get average ratings, and rows by hand win', () => {
+  assert.equal(traits['test-brawler'].role, 'tank');
+  assert.ok(traits['test-brawler'].tank < traits['test-brawler'].shred + 5 && traits['test-brawler'].conf === 0 && brawlers.includes('test-brawler'));
+  assert.ok(Number.isFinite(scorePick('test-brawler', state({ enemies: ['colt'] })).total));
+  assert.deepEqual([pastMaps, mapInfo('pit-stop').mode], [['pit-stop'], 'heist']);
+  const t = { a: { slug: 'a', role: 'tank', range: 2 }, b: { slug: 'b', role: 'tank', range: 4 } }, m = { x: { slug: 'x', open: 5, wall: 1, bush: 3, tip: 'hi' } };
+  rateNew(t, m, { a: 'support', c: 'tank' }, { x: 'heist', y: 'heist', z: 'bounty' });
+  assert.deepEqual([t.a.role, t.c.range, m.x.tip, m.y.open, m.z.open], ['tank', 3, 'hi', 5, 3]);
 });

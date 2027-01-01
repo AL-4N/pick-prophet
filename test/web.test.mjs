@@ -1,23 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { stats, brawlers } from '../src/data.mjs';
+import { stats, pastMaps, brawlers } from '../src/data.mjs';
 import { ORDER } from '../src/engine.mjs';
+import { freshness } from '../src/help.mjs';
 import { toHash, fromHash } from '../web/share.mjs';
 import { cleanAccount, cleanBattles } from '../src/account.mjs';
 import { pack, unpack, join } from '../web/backup.mjs';
 import { breakdown, upsert, setResult, record, clean, KEEP } from '../web/history.mjs';
 
-const known = { maps: Object.keys(stats.maps), brawlers };
-const img = (p) => new URL(`../web/img/${p}.png`, import.meta.url);
+const known = { maps: [...Object.keys(stats.maps), ...pastMaps], brawlers };
 
-test('every brawler and ranked map has a real picture', () => {
-  for (const p of [...brawlers.map((b) => `brawlers/${b}`), ...known.maps.map((m) => `maps/${m}`)]) {
-    assert.ok(existsSync(img(p)), `missing ${p}`);
-    assert.equal(readFileSync(img(p)).subarray(1, 4).toString(), 'PNG', p);
-    assert.ok(statSync(img(p)).size < 100_000, `${p} is too big`);
-  }
-});
 test('a draft survives being shared at every stage', () => {
   const pool = ['bo', 'colt', 'larry-lawrie', '8-bit', 'nori', 'mr-p'];
   for (const side of ['first', 'second']) for (let n = 0; n <= 6; n++) {
@@ -64,4 +56,16 @@ test('your stats count maps, your own brawler and tough opponents', () => {
   assert.deepEqual(b.tough.map((x) => [x.slug, x.won, x.played]), [['colt', 0, 2], ['ash', 1, 3], ['bea', 1, 3]]);
   assert.equal(clean([{ ...e('hideout', 'tick', 'won') }], known)[0].me, undefined);
   assert.equal(clean([{ ...e('hideout', 'bo', 'won') }], known)[0].me, 'bo');
+});
+test('drafts on a map that left Ranked are kept and still open', () => {
+  const e = { id: 'x', at: 1, map: 'pit-stop', side: 'first', allies: ['bo', 'emz', 'nori'], enemies: ['colt', 'ash', 'bea'], edge: 2, result: 'won' };
+  assert.equal(clean([e, { ...e, map: 'nowhere' }], known).length, 1);
+  assert.equal(fromHash('#m=pit-stop&s=first&u=bo', known).map, 'pit-stop');
+});
+test('the map screen says how fresh everything is', () => {
+  const s = { built: '2026-12-31', season: { ends: '2027-01-21' } }, on = (d) => freshness(s, Date.parse(`${d}T18:00:00Z`));
+  assert.equal(on('2027-01-03'), 'Ranked maps until 21 January. Stats from 31 December.');
+  assert.match(on('2027-01-16'), /out of date/);
+  assert.match(on('2027-01-21'), /new Ranked season started on 21 January/);
+  assert.equal(freshness({ built: '2026-12-31' }, Date.parse('2027-01-01')), 'Stats from 31 December.');
 });

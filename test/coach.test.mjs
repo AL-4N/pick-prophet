@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stats, brawlers } from '../src/data.mjs';
-import { ORDER, rankAll, turn, compare, versus } from '../src/engine.mjs';
+import { ORDER, rankAll, turn, compare, versus, strength, specialist, playRate } from '../src/engine.mjs';
 import { tiers, mapsIn, bestOf, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard, swapSides, worthUpgrading } from '../src/coach.mjs';
 import { matchup } from '../src/matchups.mjs';
 
@@ -78,18 +78,25 @@ test('protective bans beat your favourites, and are never taken or favourites th
   assert.deepEqual(guard(state(), new Set()), []);
   assert.deepEqual(guard(state({ bans: ['colt'] }), new Set(['colt'])), []);
 });
-test('the overall tier list follows the other sites, and modes and maps move from there', () => {
+const placed = (where, slug, rank) => tiers(where, rank).flatMap((t) => t.list).find((x) => x.slug === slug).value;
+test('the overall tier list follows the other sites, with less credit for brawlers few people play', () => {
   assert.deepEqual([mapsIn('all').length, mapsIn('heist').length, mapsIn('safe-zone')], [24, 4, ['safe-zone']]);
-  const value = (where, slug) => tiers(where).flatMap((t) => t.list).find((x) => x.slug === slug).value;
-  const letter = (where, slug) => tiers(where).find((t) => t.list.some((x) => x.slug === slug)).name;
   for (const [slug, points] of Object.entries(stats.lists.points)) {
-    assert.ok(Math.abs(value('all', slug) - points) < 1e-9, slug);
-    assert.equal(letter('all', slug), points >= 4.5 ? 'S' : points >= 3.5 ? 'A' : points >= 2.5 ? 'B' : points >= 1.5 ? 'C' : 'D', slug);
-    const modes = [...new Set(Object.values(stats.maps).map((m) => m.mode))];
-    assert.ok(Math.abs(modes.reduce((s, m) => s + value(m, slug), 0) / modes.length - points) < 1e-9, `${slug}: modes should average out to the overall list`);
+    const v = placed('all', slug), kept = specialist(playRate(stats.overall[slug]));
+    assert.ok(Math.abs(v - (points > 3 ? 3 + (points - 3) * kept : points)) < 1e-9, slug);
+    assert.equal(tiers('all').find((t) => t.list.some((x) => x.slug === slug)).name, v >= 4.5 ? 'S' : v >= 3.5 ? 'A' : v >= 2.5 ? 'B' : v >= 1.5 ? 'C' : 'D', slug);
   }
-  assert.ok(value('heist', 'melodie') > value('all', 'melodie'));
-  assert.ok(Number.isFinite(value('all', 'test-brawler')), 'someone no site lists still gets a place');
+  assert.ok(Number.isFinite(placed('all', 'test-brawler')), 'someone no site lists still gets a place');
+});
+test('a mode is ranked by results in that mode, whatever a brawler does elsewhere', () => {
+  // Chuck wins a lot of Heist and Hot Zone, but only 44% of Knockout, where almost nobody picks him.
+  assert.ok(stats.overall.chuck.wr > 54 && stats.modes.knockout.chuck.wr < 45);
+  assert.ok(placed('knockout', 'chuck') < 2.5 && placed('hot-zone', 'chuck') >= 4.5);
+  for (const m of mapsIn('knockout')) assert.ok(strength('chuck', m, null).value < -2, m);
+});
+test('a good win rate counts for less when few people play the brawler, and bans are not held against it', () => {
+  assert.ok(specialist(0.1) < specialist(0.5) && specialist(0.5) < specialist(2)); assert.equal(specialist(5), 1);
+  assert.ok(Math.abs(playRate({ pick: 1, ban: 50 }) - 2) < 1e-9); assert.equal(playRate(undefined), 0);
 });
 test('swapping the teams keeps every pick in its place and can be undone', () => {
   for (let n = 0; n <= 6; n++) for (const seat of [null, 0, 3, 4]) {

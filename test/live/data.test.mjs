@@ -57,7 +57,7 @@ test('each rank has its own tier list', () => {
   for (const rank of Object.keys(stats.ranks)) {
     const listed = stats.lists.ranks[rank], all = tiers('all', rank).flatMap((t) => t.list);
     assert.ok(Object.keys(listed).length >= 90, rank);
-    for (const x of all) if (listed[x.slug]) assert.ok(Math.abs(x.value - listed[x.slug]) < 1e-9, `${rank} ${x.slug}`);
+    for (const x of all) if (listed[x.slug]) assert.ok(x.value <= listed[x.slug] + 1e-9 && x.value >= Math.min(3, listed[x.slug]) - 1e-9, `${rank} ${x.slug}`); // only ever less, for a low play rate
   }
 });
 test('pictures are real, and nearly everything has one', () => {

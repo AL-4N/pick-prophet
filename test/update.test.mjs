@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readPool, readIndex, readCounters, thirdThursday } from '../scripts/pages.mjs';
 import { problems } from '../scripts/check-data.mjs';
-import { mapScores } from '../scripts/mapstats.mjs';
-import { SITES, match, usable, average, recent, pointsAt, ninjaList, banBonus, blend } from '../scripts/tierlists.mjs';
+import { mapScores, modeScores, startFrom } from '../scripts/mapstats.mjs';
+import { SITES, match, usable, average, recent, ninjaList, blend } from '../scripts/tierlists.mjs';
+import { pointsAt, banBonus } from '../src/tierpoints.mjs';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`data/${f}`, import.meta.url), 'utf8'));
 const good = load('stats.json'), model = load('model.json');
@@ -97,6 +98,13 @@ test('map scores compare a map with the others of its mode, and few picks count 
   const few = mapScores([row('A', '8-BIT', 0.56, 1500), row('B', '8-BIT', 0.48, 1500), row('A', 'R-T', 0.48, 1500), row('B', 'R-T', 0.56, 1500)], maps, ['8-bit', 'r-t']);
   assert.equal(few.a['8-bit'], 1.5);
   assert.deepEqual(mapScores([row('A', '8-BIT', 7), row('B', '8-BIT', 0.5, 'x')], maps, ['8-bit']), {});
+});
+test('mode scores mix two sets of games, and a brawler few people pick starts low', () => {
+  const maps = { a: 'heist', b: 'bounty' }, row = (map, brawler, winRate, picks) => ({ map, brawler, winRate, picks });
+  const s = modeScores([row('A', 'COLT', 0.5, 1e6), row('A', 'BO', 0.56, 1e5), row('A', 'ASH', 0.56, 200)], maps, ['colt', 'bo', 'ash', 'emz'], { heist: { colt: { wr: 50, games: 1e6 }, bo: { wr: 54, games: 1e5 } } });
+  assert.deepEqual(Object.keys(s), ['heist']); assert.deepEqual(Object.keys(s.heist), ['ash', 'bo', 'colt']);
+  assert.ok(s.heist.bo > 3.5 && s.heist.bo < 5, `between what the two sites say: ${s.heist.bo}`);
+  assert.ok(s.heist.ash < 0, 'the same win rate over 200 picks is not enough'); assert.ok(startFrom(0.05) < startFrom(0.5) && startFrom(3) === 0);
 });
 test('impossible or missing map and rank scores are never published', () => {
   const here = { since: good.built, maps: { 'safe-zone': { colt: 2 } } };

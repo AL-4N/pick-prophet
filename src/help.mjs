@@ -7,6 +7,7 @@ export const helpTexts = ({ CLEAR }) => ({
     'It adds up five things: how strong a brawler is on this map, who it counters, how it fits your team, how easily they can counter it, and how well you play it (if your account is connected).',
     '0 is an average pick. +3 is strong, and below −2 is usually a mistake.',
     "Points are roughly win rate, but it's a guide. It can't see skill, and some matchups are estimates.",
+    'When few people pick a brawler in a mode, most of them are mains, who win more with it. So its good results there count for less.',
     'If you choose a rank at the top, win rates shift to how brawlers do at that rank.',
     'The switch at the top decides who picks are for. My account uses only brawlers you can play and how well you play them. In general uses everyone and leaves you out of it.']],
   bans: ['How ban ideas work', [
@@ -48,7 +49,8 @@ export const helpTexts = ({ CLEAR }) => ({
     `The list is the average of other Ranked tier lists that are based on real matches from the last month. S counts as 5 points, A as 4, down to D as 1. An average of ${from.S} or more is S, ${from.A} is A, ${from.B} is B and ${from.C} is C.`,
     'Brawl Time Ninja counts twice, because it is the biggest source. Half of the average comes from everyone in Ranked. The other half comes from your rank, or from Masters and Pro if you have not chosen one, so beating weaker teams is not enough to reach S.',
     'A brawler banned in at least 20% of drafts goes up half a tier, and at 40% a whole one. Win rates miss how good those are, because they rarely get through.',
-    'For one mode or map, a brawler moves up or down if it does better or worse there than it usually does.',
+    'For one mode or map, brawlers are ranked only by how they do there. Being great in Heist does not help in Knockout.',
+    'When few people play a brawler, most of them are mains, who win more with it. So its good results count for less.',
     "Best counter is who beats it by the most in Ranked, compared with how often both usually win. Best against is the other way round. Best with can include trophy games.",
     "Once a draft starts, counters and team-mates can change a lot, so go by the suggestions then."]],
 });

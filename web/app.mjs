@@ -394,7 +394,8 @@ function tierSheet(map = stats.maps[draft.map] ? draft.map : 'all', back = null)
     none,
     all.slice(0, -1).map(row),
     h('details', { class: 'weak' }, h('summary', {}, `D tier, ${weak.list.filter((x) => show(x.slug)).length} brawlers`), row(weak)),
-    h('p', { class: 'gist' }, LISTS.length ? ['The average of ', ...LISTS.flatMap((l, i) => [i ? (i === LISTS.length - 1 ? ' and ' : ', ') : '', h('a', { href: l.url, target: '_blank', rel: 'noopener' }, l.name), l.weight > 1 ? ' (counts twice)' : null]), `, from Ranked games between ${shortDay(`${stats.lists.since}T12:00`)} and ${shortDay(stats.lists.at)}${map === 'all' ? '' : `, moved up or down by how each brawler does ${stats.maps[map] ? 'on this map' : 'in this mode'}`}${rank ? '. Half of it is your rank' : '. Half of it is Masters and Pro'}. `] : null, "It doesn't know who's banned or picked, so in a draft go by the suggestions."));
+    h('p', { class: 'gist' }, map !== 'all' ? ['Ranked by how each brawler does there, from ', h('a', { href: 'https://brawlzone.net/ranked', target: '_blank', rel: 'noopener' }, 'BrawlZone'), ...(stats.here ? [' and ', h('a', { href: stats.here.from.url, target: '_blank', rel: 'noopener' }, stats.here.from.name)] : []), '. Brawlers few people play count for less.']
+      : LISTS.length ? ['The average of ', ...LISTS.flatMap((l, i) => [i ? (i === LISTS.length - 1 ? ' and ' : ', ') : '', h('a', { href: l.url, target: '_blank', rel: 'noopener' }, l.name), l.weight > 1 ? ' (counts twice)' : null]), `, from Ranked games between ${shortDay(`${stats.lists.since}T12:00`)} and ${shortDay(stats.lists.at)}. Brawlers few people play count for less.`] : "Based on this site's own scores.", " It doesn't know who's banned or picked, so in a draft go by the suggestions."));
 }
 function brawlerSheet(slug, back = null) {
   const again = () => brawlerSheet(slug, back);

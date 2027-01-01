@@ -39,6 +39,7 @@ export function problems(next, model, last = null) {
   const sane = (x, most) => Object.values(x).every((d) => between(d, -most, most));
   if (next.here) {
     need(Object.values(next.here.maps).every((x) => sane(x, 20)), 'a map score is impossible');
+    need(Object.values(next.here.modes ?? {}).every((x) => sane(x, 25)), 'a mode score is impossible');
     need((Date.parse(next.built) - Date.parse(next.here.since)) / 864e5 <= 45, 'the map scores use old games');
   }
   for (const [r, modes] of Object.entries(next.rankModes ?? {})) need(next.ranks[r] && Object.values(modes).every((x) => sane(x, 15)), `a ${r} score for a mode is impossible`);

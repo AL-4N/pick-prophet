@@ -90,7 +90,8 @@ Then commit the changed files in `data/` and `web/img/` and push. To get only mi
 
 Scores are in rough win-rate points.
 
-- **Map**: win rate on this map, then the mode, then overall. For brawlers outside a map's top 10, it uses how much better or worse they do there than on the mode's other maps, measured for every brawler. Counts for less if only a brawler's mains play it
+- **Map**: win rate on this map, then in this mode, from two separate sets of games. Results in other modes don't count. For brawlers outside a map's top 10, it uses how much better or worse they do there than on the mode's other maps
+- **Play rate**: when few people pick a brawler in a mode, most of them are mains, so its good results there count for less. A brawler almost nobody picks starts out below average. Picks are counted over the drafts it isn't banned in
 - **Your rank** (if you choose one): how your rank's results differ, overall and in this mode. Differences that could be luck are mostly ignored
 - **Counters**: matchups into their picks. 998 of 6,105 pairs are real numbers from the last 21 days of Ranked. The rest are estimates, which picked the right winner 75% of the time when tested on hidden pairs
 - **Team-mates**: pairs and trios that win together, plus gaps like no long range or no tank damage
@@ -122,6 +123,8 @@ The tier list averages the Ranked lists of [BrawlZone](https://brawlzone.net/tie
 - Brawl Time Ninja counts twice, because it's the biggest source. The others count once.
 - Half comes from everyone in Ranked, and half from one rank. Without a rank chosen, that's Masters and Pro.
 - Brawlers banned in at least 20% of drafts go up half a tier, and at 40% a whole one.
+- Brawlers few people play get less credit for being above average.
+- The list for a mode or map doesn't use that average. It ranks brawlers by how they do there. Against BrawlLab's separate list for each mode, 12 of 543 placings are two or more tiers off.
 - A list is left out if its games are more than a month old or it doesn't say which days it covers.
 
 How brawlers compare from map to map comes from [Brawl Time Ninja](https://brawltime.ninja/tier-list/ranked)'s free API. Its rules don't allow handing its numbers out as a download, so only a rounded score is stored here, not its win rates.

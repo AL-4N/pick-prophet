@@ -46,8 +46,10 @@ export function mapFit(slug, map) {
   return 0.5 * clamp(0.25 * m.open * (t.range - 3) + 0.2 * m.wall * (t.lob - 1) + 0.2 * m.bush * (2.5 - t.range + t.vision), -1.5, 1.5);
 }
 
-// Few people play a brawler => mostly its mains do => its win rate flatters it.
-const specialist = (pickPct) => clamp(1 + 0.18 * Math.log2(Math.max(pickPct, 0.05) / 2), 0.45, 1);
+// Few people play a brawler => mostly its mains do => its win rate flatters it. Counted over the drafts it isn't banned in, so a
+// brawler everyone bans doesn't look unpopular.
+export const playRate = (x) => (x ? x.pick / Math.max(0.1, 1 - x.ban / 100) : 0);
+export const specialist = (pickPct) => clamp(1 + 0.18 * Math.log2(Math.max(pickPct, 0.05) / 2), 0.45, 1);
 
 const cache = new Map();
 export function strength(slug, map, rank) {
@@ -59,8 +61,10 @@ export function strength(slug, map, rank) {
   if (!all) out = { value: -1.5, known: false };
   else {
     const mode = stats.modes[info.mode] ?? {};
-    const overall = shrink(edge(stats.overall, slug), 0, all.games, 1500);
-    let e = mode[slug] ? shrink(edge(mode, slug), overall, mode[slug].games, 1500) : overall;
+    const modePick = Math.max(playRate(mode[slug]), 0.02);
+    // How it does in this mode only. A brawler few people pick here starts out below average, whatever it wins elsewhere.
+    const start = clamp(1.3 * Math.log2(Math.max(modePick, 0.02)), -5, 0);
+    let e = stats.here?.modes?.[info.mode]?.[slug] ?? (mode[slug] ? shrink(edge(mode, slug), start, mode[slug].games, 1500) : start);
     const modeEdge = e;
     const top = info.top[slug];
     const here = stats.here?.maps[map]?.[slug] ?? null; // measured: how it does on this map against others of the mode
@@ -77,8 +81,8 @@ export function strength(slug, map, rank) {
     if (list?.[slug]) rankShift = 0.7 * shrink(edge(list, slug) - edge(stats.overall, slug), 0, list[slug].games, 2500);
     if (rank) rankShift += stats.rankModes?.[rank]?.[info.mode]?.[slug] ?? 0;
     e += rankShift;
-    const trust = specialist(all.pick);
-    out = { value: e > 0 ? e * trust : e, raw: e, modeEdge, here, rankShift, trust, top, place: top ? Object.values(info.top).filter((x) => x.wr > top.wr).length + 1 : null, known: true, pick: all.pick, ban: all.ban };
+    const trust = specialist(modePick);
+    out = { value: e > 0 ? e * trust : e, raw: e, modeEdge, here, rankShift, trust, top, place: top ? Object.values(info.top).filter((x) => x.wr > top.wr).length + 1 : null, known: true, pick: modePick, ban: all.ban };
   }
   cache.set(key, out);
   return out;
@@ -289,8 +293,8 @@ function explain(p, state) {
   else if (s.known && s.value > 0.8 && s.modeEdge > 0.5) add(s.value, `Strong in ${modeName} right now (${pts(s.modeEdge)} vs average)`);
   else if (s.known && s.value < -1 && s.modeEdge < -0.5) add(-s.value, `Warning: weak in ${modeName} right now (${pts(s.modeEdge)} vs average)`);
   if (s.known && !s.top && Math.abs(s.here ?? 0) >= 1) add(Math.abs(s.here), s.here > 0 ? `Better on ${mapName} than on other ${modeName} maps (${pts(s.here)})` : `Warning: worse on ${mapName} than on other ${modeName} maps (${pts(s.here)})`);
-  if (s.known && s.pick < 0.15) add(6, `Warning: almost nobody plays it in Ranked (${s.pick.toFixed(2)}% of picks), so this is a shaky call`);
-  else if (s.known && s.raw > 1.5 && s.trust < 0.75 && !p.me?.practised) add(0.9, `Only ${s.pick.toFixed(1)}% of picks, so mostly mains play it. Skip it if you're not practised`);
+  if (s.known && s.pick < 0.1) add(6, `Warning: almost nobody picks it in ${modeName} (${s.pick.toFixed(2)}% of picks), so this is a shaky call`);
+  else if (s.known && s.raw > 1.5 && s.trust < 0.75 && !p.me?.practised) add(0.9, `Only ${s.pick.toFixed(1)}% of ${modeName} picks, so mostly mains play it. Skip it if you're not practised`);
   for (const n of p.me?.notes ?? []) add(n.weight, n.text);
   for (const v of p.vs) {
     const e = pretty(v.enemy);

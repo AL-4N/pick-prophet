@@ -7,7 +7,7 @@ const dist = new URL('dist/', root);
 await rm(dist, { recursive: true, force: true });
 await mkdir(new URL('src/', dist), { recursive: true });
 await cp(new URL('web/', root), dist, { recursive: true });
-for (const f of ['data', 'engine', 'matchups', 'names', 'account', 'coach', 'explain', 'help']) await cp(new URL(`src/${f}.mjs`, root), new URL(`src/${f}.mjs`, dist));
+for (const f of ['data', 'engine', 'matchups', 'names', 'account', 'coach', 'explain', 'help', 'tierpoints']) await cp(new URL(`src/${f}.mjs`, root), new URL(`src/${f}.mjs`, dist));
 
 const files = {};
 for (const f of ['stats.json', 'model.json', 'traits.tsv', 'maps.tsv']) files[f] = await readFile(new URL(`data/${f}`, root), 'utf8');
@@ -18,6 +18,11 @@ await writeFile(new URL('src/load.mjs', dist), body);
 // Code goes in a folder named after its contents. Browsers can then keep it for good, and an update is a new folder.
 // Listing every file in the page lets them all load at once instead of one discovering the next.
 const code = [...(await readdir(dist)).filter((f) => /\.(mjs|css)$/.test(f)), ...(await readdir(new URL('src/', dist))).map((f) => `src/${f}`)].sort();
+// A file that imports one that isn't here would leave visitors with an empty page, so stop instead.
+for (const f of code.filter((f) => f.endsWith('.mjs'))) for (const [, to] of (await readFile(new URL(f, dist), 'utf8')).matchAll(/^(?:import|export)[^'"\n]*from ['"](\.[^'"]+)['"]/gm)) {
+  const need = new URL(to, new URL(f, 'http://x/')).pathname.slice(1);
+  if (!code.includes(need)) throw new Error(`${f} needs ${need}, which isn't in the site`);
+}
 const hash = createHash('sha256');
 for (const f of code) hash.update(f).update(await readFile(new URL(f, dist)));
 const home = `v/${hash.digest('hex').slice(0, 12)}/`;

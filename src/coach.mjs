@@ -1,28 +1,33 @@
 // Everything built on top of the scoring: tier lists, pick reviews and the practice bots.
 import { stats, mapInfo } from './data.mjs';
-import { ORDER, strength, rankAll, scorePick, suggestBans, yours, seats, turn, compare, threatsTo, duo } from './engine.mjs';
+import { ORDER, strength, specialist, playRate, rankAll, scorePick, suggestBans, yours, seats, turn, compare, threatsTo, duo } from './engine.mjs';
 import { RANKED_POWER } from './account.mjs';
+import { pointsAt, banBonus } from './tierpoints.mjs';
 import { matchup, realMatchup } from './matchups.mjs';
 
 // ---------- tier lists ----------
-// The overall list is the average of other sites' Ranked tier lists (scripts/tierlists.mjs): S is 5 points, D is 1. Each rank has
-// its own. My own scores only move a brawler up or down on a mode or map where it does better or worse than usual, and stand in
-// for anyone the sites don't list.
+// A mode or map is ranked by how brawlers do there, never by how they do elsewhere. The overall list is the average of other
+// sites' Ranked tier lists (scripts/tierlists.mjs), with one change: when few people play a brawler, it's mostly mains winning with it,
+// so being above average counts for less.
 export const TIERS = [['S', 4.5], ['A', 3.5], ['B', 2.5], ['C', 1.5], ['D', -Infinity]];
-const PER_POINT = 0.4, EVEN = 3.3; // how score points turn into tier points, fitted on the 109 brawlers in both
 // "where" is one map, a mode, or "all" for every Ranked map. Modes and "all" average their maps.
 export const mapsIn = (where) => (mapInfo(where) ? [where] : Object.keys(stats.maps).filter((m) => where === 'all' || stats.maps[m].mode === where));
-const usual = new Map();
 function typical(slug, maps, rank) { return maps.reduce((s, m) => s + strength(slug, m, rank).value, 0) / maps.length; }
-function tierPoints(slug, maps, rank) {
-  const key = `${slug} ${rank}`;
-  if (!usual.has(key)) usual.set(key, typical(slug, mapsIn('all'), rank));
-  const base = usual.get(key), listed = rank ? stats.lists?.ranks?.[rank] : stats.lists?.points;
-  return (listed?.[slug] ?? EVEN + PER_POINT * base) + PER_POINT * (typical(slug, maps, rank) - base);
+function places(maps, rank) {
+  const list = Object.keys(stats.overall).map((slug) => ({ slug, score: typical(slug, maps, rank) })).sort((a, b) => b.score - a.score);
+  return list.map((x, i) => ({ ...x, value: pointsAt((i + 0.5) / list.length) }));
 }
+const MIDDLE = 3; // tier points of an average brawler
+const played = (points, slug, rank) => (points > MIDDLE ? MIDDLE + (points - MIDDLE) * specialist(playRate((rank && stats.ranks[rank]?.[slug]) || stats.overall[slug])) : points);
+const ranked = new Map();
 export function tiers(where, rank = null) {
-  const maps = mapsIn(where);
-  const list = Object.keys(stats.overall).map((slug) => ({ slug, value: tierPoints(slug, maps, rank) })).sort((a, b) => b.value - a.value || usual.get(`${b.slug} ${rank}`) - usual.get(`${a.slug} ${rank}`));
+  const key = `${where} ${rank}`;
+  if (!ranked.has(key)) {
+    const maps = mapsIn(where), listed = rank ? stats.lists?.ranks?.[rank] : stats.lists?.points, bans = stats.modes[mapInfo(maps[0])?.mode];
+    const list = places(maps, rank).map(({ slug, score, value }) => ({ slug, score, value: where === 'all' ? played(listed?.[slug] ?? value, slug, rank) : Math.min(5, value + banBonus(bans?.[slug]?.ban ?? 0)) }));
+    ranked.set(key, list.sort((a, b) => b.value - a.value || b.score - a.score).map(({ slug, value }) => ({ slug, value })));
+  }
+  const list = ranked.get(key);
   return TIERS.map(([name, from], i) => ({ name, list: list.filter((x) => x.value >= from && (!i || x.value < TIERS[i - 1][1])) }));
 }
 

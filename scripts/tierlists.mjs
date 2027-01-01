@@ -2,6 +2,7 @@
 // A list only counts if it's built on measured Ranked games, the site's rules allow it, and the page says which days it covers.
 import { readFile, writeFile, stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { pointsAt, banBonus } from '../src/tierpoints.mjs';
 
 const POINTS = { 'S+': 5, S: 5, A: 4, B: 3, C: 2, D: 1, E: 1, F: 1 };
 const plain = (s) => s.toLowerCase().replace(/&amp;|&|and/g, '').replace(/[^a-z0-9]/g, '');
@@ -56,12 +57,6 @@ export const average = (lists, slugs) => Object.fromEntries(slugs.map((s) => [s,
 export const NINJA = { name: 'Brawl Time Ninja', url: 'https://brawltime.ninja/tier-list/ranked', weight: 2 };
 const RANK = { diamond: [1, 12], mythic: [13, 15], legendary: [16, 18], masters: [19, 22] }; // the API's rank numbers
 const ENOUGH = 500; // picks
-// How many brawlers the other lists put in each tier on average, from the top: 10% in S, 18% in A, 26% in B, 25% in C.
-const SIZES = [[0, 5.5], [0.10, 4.5], [0.28, 3.5], [0.54, 2.5], [0.79, 1.5], [1, 0.5]];
-export function pointsAt(place) { // 0 is the very best, 1 the worst
-  const i = Math.max(1, SIZES.findIndex(([p]) => p >= place)), [a, hi] = SIZES[i - 1], [b, lo] = SIZES[i];
-  return Math.min(5, Math.max(1, hi - (hi - lo) * (place - a) / (b - a)));
-}
 export function ninjaList(rows, slugs, [from, to] = [1, 22]) {
   const known = Object.fromEntries(slugs.map((s) => [plain(s), s])), sum = {};
   for (const r of rows) {
@@ -72,8 +67,6 @@ export function ninjaList(rows, slugs, [from, to] = [1, 22]) {
   const order = Object.entries(sum).filter(([, x]) => x.picks >= ENOUGH).sort((a, b) => b[1].won / b[1].picks - a[1].won / a[1].picks);
   return Object.fromEntries(order.map(([slug], i) => [slug, pointsAt((i + 0.5) / order.length)]));
 }
-// Win rates miss brawlers that rarely get through the bans. The steps are the ones BrawlZone uses for its ban tiers.
-export const banBonus = (ban) => (ban >= 40 ? 1 : ban >= 20 ? 0.5 : 0);
 // Half from everyone in Ranked and half from one rank. Without a rank chosen that's Masters and Pro, because
 // beating weaker teams is not the same as being strong.
 export const blend = (all, rank, bans) => Object.fromEntries(Object.keys(all).map((s) => [s, +Math.min(5, (all[s] + (rank[s] ?? all[s])) / 2 + banBonus(bans[s]?.ban ?? 0)).toFixed(2)]));

@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stats, brawlers } from '../src/data.mjs';
-import { ORDER, rankAll, turn, compare } from '../src/engine.mjs';
-import { tiers, bestMaps, bestTrios, review, flip, botPick, botBans } from '../src/coach.mjs';
+import { ORDER, rankAll, turn, compare, versus } from '../src/engine.mjs';
+import { tiers, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard } from '../src/coach.mjs';
 
 const state = (o = {}) => ({ map: 'safe-zone', side: 'first', seat: null, bans: [], allies: [], enemies: [], rank: null, owned: null, me: null, ...o });
 const seeded = (n) => () => ((n = (n * 1103515245 + 12345) % 2147483648) / 2147483648);
@@ -55,4 +55,25 @@ test('practice bots finish legal, varied and decent drafts', () => {
   assert.ok(new Set(a).size >= 3, 'should not always open the same way');
   assert.deepEqual(flip(flip(state({ allies: ['bo'], enemies: ['emz'] }))).allies, ['bo']);
   assert.equal(ORDER.length, 6);
+});
+test('who is ahead: same as the final score at the end, mirrored for the other team, and a bad pick hurts', () => {
+  const done = state({ allies: ['bo', 'emz', 'nori'], enemies: ['colt', 'ash', 'bea'] });
+  assert.equal(project(done), compare(done).edge);
+  for (const map of Object.keys(stats.maps)) {
+    const s = state({ map, allies: ['bo'], enemies: ['colt', 'emz'] });
+    assert.ok(Math.abs(project(s) + project(flip(s))) < 1e-9, map);
+    const r = rankAll(state({ map }));
+    assert.ok(project(state({ map, allies: [r[0].slug] })) > project(state({ map, allies: [r.at(-1).slug] })) + 3, map);
+  }
+  assert.ok(Number.isFinite(project(state({ owned: new Set(['bo']), bans: ['bo'] }))));
+});
+test('protective bans beat your favourites, and are never taken or favourites themselves', () => {
+  const favs = new Set(['colt', 'bea', 'tick']);
+  for (const map of Object.keys(stats.maps)) {
+    const s = state({ map, bans: ['edgar', 'mortis'] }), list = guard(s, favs, 3);
+    assert.equal(list.length, 3);
+    for (const x of list) { assert.ok(!favs.has(x.slug) && !s.bans.includes(x.slug)); for (const b of x.beats) assert.ok(versus(b.slug, x.slug, map).d <= -1.5); }
+  }
+  assert.deepEqual(guard(state(), new Set()), []);
+  assert.deepEqual(guard(state({ bans: ['colt'] }), new Set(['colt'])), []);
 });

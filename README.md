@@ -10,7 +10,9 @@ It also shows their best picks on their turn, who each brawler beats and loses t
 
 **Practice drafts** put you on a random side against bots, so you can train without a match. After any draft, **pick review** replays it and shows how close each of your picks was to the best one at that moment. There's a **tier list** for every map, and an info page for every brawler with their best maps, matchups and team-mates.
 
-Every suggestion can explain itself. **Why?** and **Explain the score** break the number down into its parts, for picks, bans and what the other team might do. The round **?** buttons explain the rest.
+Every suggestion can explain itself. **Why?** and **Explain the score** break the number down into its parts, for picks, bans and what the other team might do. The round **?** buttons explain the rest. **Compare** puts any two brawlers side by side.
+
+Pick some **favourites** and the site shows how your best one compares on your turn, and which bans protect them. From the third pick on, the board also says who's ahead so far. **Your stats**, under History, shows your wins by map and brawler, and who you struggle against.
 
 | Pick review | Tier list | On your phone |
 | --- | --- | --- |
@@ -88,7 +90,7 @@ How much each part counts is a judgment call. It hasn't been tested on full real
 
 - `src/engine.mjs`: the scoring
 - `src/explain.mjs` and `src/help.mjs`: the texts behind the explain buttons
-- `src/coach.mjs`: tier lists, pick reviews and the practice bots
+- `src/coach.mjs`: tier lists, pick reviews, who's ahead, bans for your favourites and the practice bots
 - `src/account.mjs`: turning a player lookup into personal picks and match results
 - `worker/index.mjs`: the only server code, which looks up a player and keeps the API key private
 - `web/`: the website

@@ -87,7 +87,7 @@ export function matches(battles) {
   for (const b of battles.filter((x) => x.ranked && x.map).sort((x, y) => x.at - y.at)) {
     const last = out.at(-1);
     const m = last && last.map === b.map && same(last.allies, b.us) && same(last.enemies, b.them) && b.at - last.end < 15 * 60e3 ? last
-      : (out.push({ at: b.at, end: b.at, map: b.map, allies: b.us, enemies: b.them, won: 0, lost: 0 }), out.at(-1));
+      : (out.push({ at: b.at, end: b.at, map: b.map, allies: b.us, enemies: b.them, me: b.me, won: 0, lost: 0 }), out.at(-1));
     m.end = b.at;
     if (b.result === 'victory') m.won++; else if (b.result === 'defeat') m.lost++;
   }
@@ -103,8 +103,9 @@ export function applyMatches(history, found, edgeOf) {
     const mine = list.find((x) => x.id === id)
       ?? list.filter((x) => !x.id.startsWith('log-') && x.map === m.map && same(x.allies, m.allies) && same(x.enemies, m.enemies) && m.at > x.at - 10 * 60e3 && m.at < x.at + 3 * 3600e3).sort((a, b) => Math.abs(a.at - m.at) - Math.abs(b.at - m.at))[0];
     if (mine) {
+      if (!mine.me && m.me) mine.me = m.me;
       if (m.result && (mine.result === null || mine.auto) && mine.result !== m.result) { mine.result = m.result; mine.auto = true; filled++; }
-    } else if (m.result) { list.push({ id, at: m.at, map: m.map, side: null, allies: m.allies, enemies: m.enemies, edge: +edgeOf(m).toFixed(1), result: m.result, auto: true }); added++; }
+    } else if (m.result) { list.push({ id, at: m.at, map: m.map, side: null, allies: m.allies, enemies: m.enemies, edge: +edgeOf(m).toFixed(1), me: m.me, result: m.result, auto: true }); added++; }
   }
   return { list: list.sort((a, b) => b.at - a.at), filled, added };
 }

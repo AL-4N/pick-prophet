@@ -22,6 +22,10 @@ export const helpTexts = ({ CLEAR }) => ({
   theirs: ['Their best picks', [
     "This runs the same scoring from their side, so you can see what's coming.",
     "Tap whoever they really picked. If it isn't here, find it in the list below."]],
+  meter: ["Who's ahead so far", [
+    'This finishes the draft with both teams taking their best pick each time, then compares the two teams.',
+    `Within ${CLEAR} points is about even. It updates after every pick, so you can see how much each one helped or hurt.`,
+    "Early on it's mostly guesswork, so it only shows up after three picks. It isn't a win chance."]],
   verdict: ['Who has the better draft?', [
     'This adds up both teams: how strong each brawler is here, how well the teams fit together, and all nine matchups.',
     `Within ${CLEAR} points is about even. A plus means yours looks better.`,

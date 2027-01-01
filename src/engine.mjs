@@ -177,6 +177,10 @@ function counters(slug, map, rank) {
 }
 // Works out one brawler's matchups ahead of time, so the first draft doesn't have to wait for all of them.
 export const prepare = (slug) => { for (const c of brawlers) matchup(slug, c); };
+export const threatsTo = (slug, state) => {
+  const taken = new Set([...state.allies, ...state.enemies, ...state.bans]);
+  return counters(slug, state.map, state.rank).filter((c) => !taken.has(c.slug));
+};
 export function risk(slug, state, enemyLeft, taken) {
   if (!enemyLeft) return { value: 0, threats: [] };
   const threats = [];

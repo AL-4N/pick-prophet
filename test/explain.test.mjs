@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { stats, pretty } from '../src/data.mjs';
 import { ORDER, suggest, suggestBans, rankAll } from '../src/engine.mjs';
 import { flip } from '../src/coach.mjs';
-import { explainPick, explainLead, explainBan, theirReasons } from '../src/explain.mjs';
+import { explainPick, explainLead, explainGap, explainBan, theirReasons } from '../src/explain.mjs';
 import { helpTexts } from '../src/help.mjs';
 import { CLEAR } from '../web/history.mjs';
 
@@ -27,6 +27,8 @@ test('the explanation always adds up to the score, in full sentences', () => {
       for (const x of parts) { assert.ok(x.lines.length, `${p.slug} ${x.name}`); x.lines.forEach((l) => clean(l, `${s.map} ${p.slug} ${x.name}`)); }
     }
     clean(explainLead(ranked[0], ranked[1]), s.map);
+    clean(explainGap(ranked[0], ranked[1]), s.map);
+    assert.equal(explainGap(ranked[0], ranked[9]), explainGap(ranked[9], ranked[0]));
   }
   assert.equal(explainLead({}, undefined), null);
 });

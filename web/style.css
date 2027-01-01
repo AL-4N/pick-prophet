@@ -289,3 +289,22 @@ footer { padding-block: 1.25rem 2rem; font-size: .85rem; color: var(--soft); dis
   .tier { grid-template-columns: 2rem 1fr; gap: .5rem; } .tier h3 { height: 2rem; font-size: 1.1rem; }
   .tier ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tier .tile { padding-inline: .15rem; font-size: .75rem; overflow-wrap: break-word; }
 }
+
+/* Favourites, comparing, live score, your stats */
+.star { color: var(--gold); margin-left: .3rem; font-size: .9em; } .best h2 .star { font-size: .5em; vertical-align: middle; }
+.tile { position: relative; } .tile > .star { position: absolute; top: .1rem; right: .3rem; margin: 0; font-size: 1rem; }
+.fav-grid { margin-top: 1rem; } .fav-grid .tile { background: var(--page); } .tile[aria-pressed="true"] { background: var(--us); color: #fff; }
+.is-fav { box-shadow: inset 0 0 0 2px var(--gold); } .about .quiet { margin-top: .6rem; }
+.versus { width: 100%; margin: .4rem 0 1rem; table-layout: fixed; } .versus tbody th { display: table-cell; font-weight: 500; } .versus .sum { border-top: 2px solid var(--soft); font-weight: 700; } .versus .sum th { font-weight: 700; }
+.swap-with { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: 1.2rem; }
+.swap-with select { min-height: 44px; min-width: 11rem; padding: 0 .6rem; border: 2px solid var(--soft); border-radius: 6px; background: var(--page); }
+.also { padding: .2rem 0 .7rem; }
+.say .meter { display: flex; align-items: center; margin-top: 0; }
+.recent { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: -.5rem 0 1.5rem; } .recent h3 { font-size: 1rem; margin-right: .3rem; }
+.recent button { display: flex; align-items: center; gap: .6rem; padding: .3rem .8rem .3rem .3rem; }
+.mappic.small { width: 26px; height: 40px; object-fit: cover; border-radius: 4px; flex: none; }
+.tally li { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: .8rem; padding: .35rem 0; border-top: 1px solid var(--line); } .tally li:first-child { border: 0; } .tally .small { margin-inline: auto; }
+@media (max-width: 36rem) {
+  .say .meter { grid-area: 3 / 1 / 4 / -1; margin: -.3rem 0 -.5rem; }
+  .recent { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .recent h3 { grid-column: 1 / -1; margin: 0; }
+}

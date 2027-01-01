@@ -51,6 +51,12 @@ export function explainLead(best, next) {
   return gap < 0.3 ? `${next.name} is basically tied, so take whichever you play better.` : `${gap.toFixed(1)} ahead of ${next.name}${lead > 0.3 ? `, mostly because ${why}` : ''}.`;
 }
 
+// Two brawlers side by side, for "why not the other one?"
+export function explainGap(a, b) {
+  const [hi, lo] = a.total >= b.total ? [a, b] : [b, a];
+  return hi.total - lo.total < 0.3 ? "They're basically tied, so take whichever you play better." : `${hi.name} is ${explainLead(hi, lo)}`;
+}
+
 export function explainBan(b, state) {
   const s = b.str, answers = b.threats.map((t) => t.slug);
   return [

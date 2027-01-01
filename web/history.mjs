@@ -13,8 +13,23 @@ export function record(list) {
   return { all: count(() => true), ahead: count((x) => x.edge >= CLEAR), behind: count((x) => x.edge <= -CLEAR) };
 }
 
+// Wins by map, by who you played, and against whom. "me" is only known if you set your pick or connected an account.
+export function breakdown(list) {
+  const count = (keys) => {
+    const t = {};
+    for (const x of list) if (x.result) for (const k of keys(x)) { const c = (t[k] ??= { slug: k, won: 0, played: 0 }); c.played++; if (x.result === 'won') c.won++; }
+    return Object.values(t);
+  };
+  const most = (l) => l.sort((a, b) => b.played - a.played || b.won - a.won);
+  return {
+    maps: most(count((x) => [x.map])), you: most(count((x) => (x.me ? [x.me] : []))),
+    tough: count((x) => x.enemies).filter((c) => c.played >= 2 && c.won < c.played / 2).sort((a, b) => (b.played - 2 * b.won) - (a.played - 2 * a.won) || b.played - a.played),
+  };
+}
+
 // Browser storage can be edited or left over from an old version, so drop anything unusable.
 export function clean(list, { maps, brawlers }) {
   const team = (t) => Array.isArray(t) && t.length === 3 && t.every((b) => brawlers.includes(b));
-  return (Array.isArray(list) ? list : []).filter((x) => x && typeof x.id === 'string' && maps.includes(x.map) && team(x.allies) && team(x.enemies) && Number.isFinite(x.at) && Number.isFinite(x.edge) && [null, 'won', 'lost'].includes(x.result));
+  return (Array.isArray(list) ? list : []).filter((x) => x && typeof x.id === 'string' && maps.includes(x.map) && team(x.allies) && team(x.enemies) && Number.isFinite(x.at) && Number.isFinite(x.edge) && [null, 'won', 'lost'].includes(x.result))
+    .map((x) => (x.me === undefined || x.allies.includes(x.me) ? x : { ...x, me: undefined }));
 }

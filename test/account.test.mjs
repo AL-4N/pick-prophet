@@ -123,6 +123,8 @@ test('rounds become matches, and results fill in without touching ones set by ha
   h = applyMatches([], found, edge);
   assert.deepEqual([h.added, h.list.length], [2, 2]);
   assert.equal(applyMatches(h.list, found, edge).added, 0);
+  assert.ok(h.list.every((x) => x.me && x.allies.includes(x.me))); // so your stats know who you played
+  assert.equal(applyMatches([draft('a', 0, null)], found.slice(0, 1), edge).list[0].me, found[0].me);
   assert.equal(mergeBattles([r(2, 'victory')], [r(2, 'victory'), r(5, 'defeat')]).length, 2);
   assert.equal(cleanBattles([r(1, 'victory'), null, { at: 1 }, r(2, 'win')]).length, 1);
 });

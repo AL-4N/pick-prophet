@@ -13,6 +13,7 @@ export function unpack(text, known, { cleanAccount, cleanBattles }) {
     rank: known.ranks.includes(d.rank) ? d.rank : '',
     owned: (Array.isArray(d.owned) ? d.owned : []).filter((b) => known.brawlers.includes(b)),
     history: clean(d.history, known), account, battles: account ? cleanBattles(d.battles) : [],
+    favs: Array.isArray(d.favs) ? d.favs.filter((b) => known.brawlers.includes(b)) : null, // null: saved before favourites existed
     since: Number.isFinite(d.since) ? d.since : 0,
   };
 }

@@ -1,0 +1,45 @@
+# Keeps the maps and stats current. Looks at one page every day, and refreshes everything if the
+# map pool changed or the stats are a week old. Nothing is published unless every check passes.
+# If it fails, the site stays as it was and GitHub emails you.
+name: Update maps and stats
+on:
+  schedule:
+    - cron: '23 9 * * *' # every day at 09:23 UTC
+  workflow_dispatch:
+    inputs:
+      force: { type: boolean, default: true, description: Refresh even if nothing looks out of date }
+permissions: {}
+concurrency: { group: update }
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # to save the new data
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc }
+      - name: Is an update due?
+        id: due
+        run: node scripts/due.mjs
+        env:
+          FORCE: ${{ inputs.force }}
+      - name: Get the new data and check it
+        if: steps.due.outputs.due == 'true'
+        run: npm run refresh
+      - name: Test and build the site with it
+        if: steps.due.outputs.due == 'true'
+        run: npm test && npm run build
+      - name: Publish
+        if: steps.due.outputs.due == 'true'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git add data/stats.json data/model.json web/img
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -q -m "Update maps and stats"
+          git push -q "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
+          git log -1 --stat | tail -5

@@ -8,7 +8,7 @@ Enter the map, bans and picks from a Brawl Stars Ranked draft. It shows the best
 
 It also shows their best picks on their turn, who each brawler beats and loses to, and who wins most on each map. You can mark drafts won or lost, share a draft as a link, undo with Cmd+Z or Ctrl+Z, and add the site to your phone's home screen.
 
-**Practice drafts** put you on a random side against bots, so you can train without a match. After any draft, **pick review** replays it and shows how close each of your picks was to the best one at that moment. There's a **tier list** for every map, and an info page for every brawler with their best maps, matchups and team-mates.
+**Practice drafts** put you on a random side against bots, so you can train without a match. After any draft, **pick review** replays it and shows how close each of your picks was to the best one at that moment. There's a **tier list** for all maps together, each mode and every map, and an info page for every brawler with their best maps, matchups and team-mates.
 
 Every suggestion can explain itself. **Why?** and **Explain the score** break the number down into its parts, for picks, bans and what the other team might do. The round **?** buttons explain the rest. **Compare** puts any two brawlers side by side.
 
@@ -64,15 +64,19 @@ Needs Node 22 or newer.
 
 To try player tags locally, put `BRAWL_API_KEY=your-key` in a file called `.dev.vars`. Git ignores it.
 
-## Update the stats
+## Updates
 
-After a balance patch or a new season:
+The site keeps itself current. Every day, a GitHub Action (`.github/workflows/update.yml`) loads BrawlZone's Ranked page. If the maps changed, or the stats are a week old, it refreshes everything, checks it, and publishes it. That takes about 10 minutes, because it loads one page every 3 seconds to go easy on BrawlZone.
+
+If anything looks wrong, like missing maps, impossible win rates or a page that no longer reads right, nothing is published. The site stays as it was and GitHub emails you. To run it yourself, open **Actions**, **Update maps and stats**, **Run workflow**.
+
+New maps and brawlers work right away with average ratings for their mode or class. For better picks, add a row to `data/maps.tsv` or `data/traits.tsv`. Maps that left Ranked stay on a list, so old drafts and links still open.
+
+To update on your own computer after a balance patch:
 
     npm run refresh
 
-This takes about 10 minutes because it loads one page every 3 seconds to go easy on BrawlZone. It also gets pictures for anything new. Commit the changed files in `data/` and `web/img/` and push. It prints a note if there's a new brawler or map to rate in `data/traits.tsv` or `data/maps.tsv`, or a picture it couldn't find.
-
-To get only missing pictures, run `node scripts/images.mjs`.
+Then commit the changed files in `data/` and `web/img/` and push. To get only missing pictures, run `node scripts/images.mjs`.
 
 ## How a score is built
 
@@ -96,7 +100,9 @@ How much each part counts is a judgment call. It hasn't been tested on full real
 - `web/`: the website
 - `web/img/`: brawler and map pictures
 - `docs/`: the screenshots on this page
-- `scripts/`: downloading stats and pictures, building data, building the site
+- `scripts/`: downloading stats and pictures, building and checking data, building the site
+- `.github/workflows/update.yml`: the automatic update
+- `test/`: tests. `test/data/` is a frozen copy of the stats for them, and `test/live/` checks the real ones
 - `data/traits.tsv` and `data/maps.tsv`: hand-made ratings, fine to edit
 
 ## Credits

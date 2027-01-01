@@ -8,6 +8,7 @@ import { pack, unpack, join, cleanNotes, NOTE } from './backup.mjs';
 import { cleanPerson, cleanFriends, nameOf, MAX_FRIENDS } from './people.mjs';
 import { findBrawler, findMap, findSeveral } from './src/names.mjs';
 import { h, button, pts, bar, face, mapPicture, store } from './ui.mjs';
+import { menu } from './menu.mjs';
 import { toHash, fromHash, toText } from './share.mjs';
 import { nextJob, readFeed, alreadySent } from './feed.mjs';
 import { upsert, setResult, record, breakdown, form, clean, CLEAR, KEEP } from './history.mjs';
@@ -19,6 +20,7 @@ const pool = Object.keys(stats.maps); // in Ranked right now
 const MODES = [...new Set(['gem-grab', 'brawl-ball', 'heist', 'bounty', 'hot-zone', 'knockout', ...pool.map((m) => stats.maps[m].mode)])].filter((mode) => pool.some((m) => stats.maps[m].mode === mode));
 const ROLES = [['damage', 'Damage'], ['tank', 'Tanks'], ['assassin', 'Assassins'], ['marksman', 'Marksmen'], ['controller', 'Controllers'], ['support', 'Supports'], ['artillery', 'Throwers']];
 const ROLE_NAME = { damage: 'Damage', tank: 'Tank', assassin: 'Assassin', marksman: 'Marksman', controller: 'Controller', support: 'Support', artillery: 'Thrower' };
+const RANKS = [['', 'All ranks'], ['diamond', 'Diamond or below'], ['mythic', 'Mythic'], ['legendary', 'Legendary'], ['masters', 'Masters or Pro']];
 const MAX_BANS = 6;
 const KEYS = 6; // number keys; no brawler name starts with 1 to 6
 const ENOUGH = 500; // fewer games than this on one map is mostly luck, so leave it off the map's list
@@ -122,7 +124,7 @@ function switchTo(tag) {
     savePerson(); ticket++; // a lookup still on its way was for the other account
     using = tag; store.set('using', using);
     load(friends.find((f) => f.account.tag === using) ?? self);
-    $('rank').value = rank; ownLabel();
+    rankMenu.set(rank); ownLabel();
   }
   setView('me');
   if (account && Date.now() - account.at > 10 * 60e3) sync();
@@ -251,7 +253,7 @@ async function loadFeed({ map = '', before = null } = {}) {
 }
 function feedRow(x) {
   const mine = Object.values(sent).some((s) => s.id === x.id);
-  const from = [ago(x.at), x.rank && [...$('rank').options].find((o) => o.value === x.rank)?.text, mine && 'yours'].filter(Boolean).join(', ');
+  const from = [ago(x.at), x.rank && RANKS.find(([k]) => k === x.rank)?.[1], mine && 'yours'].filter(Boolean).join(', ');
   return h('li', {}, button([
     h('strong', {}, pretty(x.map)), x.result ? h('span', { class: `won-by ${x.result === 'won' ? 'us' : 'them'}` }, x.result === 'won' ? 'Blue won' : 'Red won') : null,
     h('span', { class: 'gist' }, from), teamsRow(x)], () => openTheirs(x), 'feed-card', { title: 'Open this draft' }));
@@ -278,8 +280,7 @@ function feedPreview() {
   return box;
 }
 function feedSheet(map = '') {
-  const option = (value, text) => h('option', { value, selected: value === map }, text);
-  const pick = h('select', { id: 'feed-map', 'aria-label': 'Map', on: { change: (e) => feedSheet(e.target.value) } }, option('', 'All maps'), MODES.map((mode) => h('optgroup', { label: pretty(mode) }, pool.filter((m) => stats.maps[m].mode === mode).sort().map((m) => option(m, pretty(m))))));
+  const pick = mapMenu({ id: 'feed-map', value: map, pick: (v) => feedSheet(v), first: { value: '', text: 'All maps' } });
   const body = h('div', {});
   let rows = [], last = null, more = false;
   const draw = (state) => body.replaceChildren(
@@ -291,10 +292,19 @@ function feedSheet(map = '') {
   next();
 }
 
-function toast(text) {
-  const t = $('toast');
-  t.textContent = text; t.classList.add('on');
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove('on'), 2600);
+// A short message at the bottom, with a button if there's something to do about it: ['Undo', undoIt].
+function toast(text, act = null) {
+  const t = $('toast'), close = () => t.classList.remove('on', 'acts-too');
+  t.replaceChildren(h('span', {}, text), act ? button(act[0], () => { close(); act[1](); }) : '');
+  t.classList.add('on'); t.classList.toggle('acts-too', !!act);
+  clearTimeout(toast.timer); toast.timer = setTimeout(close, act ? 7000 : 2600);
+}
+// Asks before something that can't be undone. Gives back true or false.
+function ask(title, text, yes, cls = 'danger') {
+  const d = $('ask');
+  $('ask-title').textContent = title; $('ask-text').textContent = text; $('ask-yes').textContent = yes; $('ask-yes').className = cls;
+  d.returnValue = ''; d.showModal();
+  return new Promise((done) => { d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }); });
 }
 async function copyText() {
   const text = toText(draft, { name: pretty, mode: mapInfo(draft.map).mode, edge: compare(engineState()).edge, url: `${location.origin}/${toHash(draft)}` });
@@ -304,6 +314,26 @@ async function share() {
   const url = `${location.origin}/${toHash(draft)}`;
   if (touch && navigator.share) { try { await navigator.share({ title: `Draft on ${pretty(draft.map)}`, url }); } catch { /* closed the share sheet */ } return; }
   try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { openSheet('Copy this link', h('input', { class: 'copy', value: url, readonly: true, 'aria-label': 'Draft link', on: { focus: (e) => e.target.select() } })); }
+}
+
+// ---------- dropdowns ----------
+// Your rank, with who's best there.
+const rankMenu = menu({ id: 'rank', label: 'Your rank', value: rank, cls: 'ranks', pick: (v) => { rank = v; savePerson(); render(); },
+  head: h('p', { class: 'menu-head', 'aria-hidden': 'true' }, h('span', {}, 'Your rank'), h('span', {}, 'Top 3')),
+  groups: [{ list: RANKS.map(([value, text]) => ({ value, text, art: () => h('i', { class: `gem gem-${value || 'all'}`, 'aria-hidden': 'true' }), side: () => tiers('all', value || null).flatMap((t) => t.list).slice(0, 3).map((x) => face(x.slug, { size: 28 })) })) }] });
+$('rank-at').replaceWith(rankMenu);
+// Every Ranked map under its mode. "first" goes above them, and "whole" adds a row for each whole mode.
+function mapMenu({ id, value, pick, first, whole = false }) {
+  const diamond = (mode = '') => () => h('i', { class: `dot ${mode && `mode-${mode}`}`, 'aria-hidden': 'true' });
+  const groups = [{ list: [{ ...first, art: diamond() }] }, ...MODES.map((mode) => ({ name: whole ? null : pretty(mode), cls: `mode-${mode}`, list: [
+    ...(whole ? [{ value: mode, text: `All ${pretty(mode)}`, art: diamond(mode) }] : []),
+    ...pool.filter((m) => stats.maps[m].mode === mode).sort().map((m) => ({ value: m, text: pretty(m), art: () => mapPicture(m, 'small') }))] }))];
+  return menu({ id, label: 'Map', value, groups, pick, find: whole ? 'Find a map or mode' : 'Find a map', cls: 'maps-menu', match: (q) => [...(whole ? MODES.filter((m) => squash(pretty(m)).startsWith(squash(q))) : []), ...mapsFor(q)] });
+}
+// Maps that fit what you typed: by name, by mode, or a small typo.
+function mapsFor(q) {
+  const k = squash(q), inside = pool.filter((m) => squash(pretty(m)).includes(k) || squash(pretty(stats.maps[m].mode)).startsWith(k)), typo = findMap(q).slug;
+  return inside.length ? inside : typo && pool.includes(typo) ? [typo] : [];
 }
 
 // ---------- pop-up sheet ----------
@@ -354,13 +384,15 @@ function versusTable(a, b, state) {
 }
 function compareSheet(a, b, back = null) {
   const s = engineState();
-  const other = h('select', { id: 'compare-with', on: { change: (e) => compareSheet(a, scorePick(e.target.value, s), back) } }, rankAll(s).map((p) => p.slug).concat(b.slug).filter((x, i, l) => x !== a.slug && l.indexOf(x) === i).sort(byName).map((x) => h('option', { value: x, selected: x === b.slug }, pretty(x))));
+  const rest = [...new Set([b.slug, ...rankAll(s).map((p) => p.slug)])].filter((x) => x !== a.slug).sort(byName);
+  const other = menu({ id: 'compare-with', label: `Compare ${a.name} with`, value: b.slug, pick: (v) => compareSheet(a, scorePick(v, s), back), find: 'Find a brawler', match: (q) => search(q, rest), cls: 'brawlers-menu',
+    groups: [{ list: rest.map((x) => ({ value: x, text: pretty(x), art: () => face(x, { size: 32, lazy: true }) })) }] });
   const pick = (p) => button(`Pick ${p.name}`, () => { $('sheet').close(); take(p.slug); }, p.total >= (p === a ? b : a).total ? 'solid' : 'quiet');
   sheetFrom(back, `${a.name} or ${b.name}?`,
     h('p', { class: 'lead-line' }, explainGap(a, b, friendName())),
     versusTable(a, b, s),
     h('div', { class: 'acts' }, pick(a), pick(b)),
-    h('p', { class: 'swap-with' }, h('label', { for: 'compare-with' }, `Compare ${a.name} with`), other));
+    h('p', { class: 'swap-with' }, h('span', { 'aria-hidden': 'true' }, `Compare ${a.name} with`), other));
 }
 function mapSheet(map, back = null) {
   const again = () => mapSheet(map, back);
@@ -401,8 +433,8 @@ function tierPreview() {
     tiers('all', rank || null).slice(0, 2).filter((t) => t.list.length).map((t) => h('div', { class: `tier tier-${t.name}` }, h('h3', {}, t.name), h('ul', {}, t.list.map((x) => tierTile(x, null))))));
 }
 function tierSheet(map = stats.maps[draft.map] ? draft.map : 'all', back = null) {
-  const again = () => tierSheet(map, back), option = (value, text) => h('option', { value, selected: value === map }, text);
-  const pick = h('select', { id: 'tier-map', on: { change: (e) => tierSheet(e.target.value, back) } }, option('all', 'All maps'), MODES.map((mode) => h('optgroup', { label: pretty(mode) }, option(mode, `All ${pretty(mode)}`), pool.filter((m) => stats.maps[m].mode === mode).sort().map((m) => option(m, pretty(m))))));
+  const again = () => tierSheet(map, back);
+  const pick = mapMenu({ id: 'tier-map', value: map, pick: (v) => tierSheet(v, back), first: { value: 'all', text: 'All maps' }, whole: true });
   const show = (b) => (!tierRole || traits[b].role === tierRole) && (!tierMine || owned.has(b));
   const row = (t) => {
     const list = t.list.filter((x) => show(x.slug));
@@ -423,10 +455,10 @@ function tierSheet(map = stats.maps[draft.map] ? draft.map : 'all', back = null)
     keydown: (e) => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); const first = find.value.trim() && $('sheet-body').querySelector('.tier:not([hidden]) [data-b]:not([hidden])'); if (first) brawlerSheet(first.dataset.b, again); },
   } });
   sheetFrom(back, 'Tier list',
-    h('div', { class: 'tier-tools' }, h('label', { for: 'tier-map', class: 'sr' }, 'Map or mode'), pick, find,
+    h('div', { class: 'tier-tools' }, pick, find,
       help('tiers', again),
       button('Best picks', () => { tierFull = !tierFull; again(); }, 'role', { 'aria-pressed': String(tierFull) }),
-      owned.size ? button('Only mine', () => { tierMine = !tierMine; again(); }, 'role', { 'aria-pressed': String(tierMine) }) : null),
+      owned.size ? button(using ? `Only ${friendName()}'s` : 'Only mine', () => { tierMine = !tierMine; again(); }, 'role', { 'aria-pressed': String(tierMine) }) : null),
     h('div', { class: 'roles', role: 'group', 'aria-label': 'Show one class' }, ROLES.map(([k, label]) => button(label, () => { tierRole = tierRole === k ? null : k; again(); }, 'role', { 'aria-pressed': String(tierRole === k) }))),
     none,
     all.slice(0, -1).map(row),
@@ -492,7 +524,7 @@ function historySheet() {
       teamsRow(x),
       h('div', { class: 'past-acts' }, resultButtons(x, setting), openable(x) ? button('Open', () => reopen(x), 'quiet') : null, button('Delete', () => forget(x), 'quiet', { 'aria-label': `Delete your draft on ${pretty(x.map)}` }))))),
     h('div', { class: 'acts' }, r.all.played ? button('Your stats', statsSheet, 'quiet') : null,
-    history.length ? button('Delete all drafts', () => { if (confirm('Delete every saved draft and result? This can\'t be undone.')) { store.set('history-since', Date.now()); lastGone = null; takeDown(history); saveHistory([]); historySheet(); render(); } }, 'quiet') : null));
+    history.length ? button('Delete all drafts', async () => { if (await ask('Delete all drafts?', `This deletes ${history.length === 1 ? 'your saved draft and its result' : `all ${history.length} saved drafts and their results`}. It can't be undone.`, 'Delete')) { store.set('history-since', Date.now()); lastGone = null; takeDown(history); saveHistory([]); historySheet(); render(); } }, 'quiet') : null));
 }
 function statsSheet() {
   const b = breakdown(history);
@@ -520,7 +552,7 @@ function mapScreen() {
     pool.filter((m) => stats.maps[m].mode === mode).sort().map((m) =>
       button([mapPicture(m), h('span', {}, pretty(m)), played[m] ? h('small', {}, `Won ${played[m].won} of ${played[m].played}`) : null], () => choose(m), 'map', { 'data-map': m })))));
   // Typing hides the other maps, and Enter takes the first one left.
-  const wanted = (q) => { const k = squash(q); if (!k) return pool; const inside = pool.filter((m) => squash(pretty(m)).includes(k) || squash(pretty(stats.maps[m].mode)).startsWith(k)), typo = findMap(q).slug; return inside.length ? inside : typo ? [typo] : []; };
+  const wanted = (q) => (squash(q) ? mapsFor(q) : pool);
   const narrow = () => {
     const keep = new Set(wanted(find.value));
     for (const b of modes.querySelectorAll('.map')) b.hidden = !keep.has(b.dataset.map);
@@ -936,11 +968,14 @@ async function addFriend(tag, stillHere) {
   return null;
 }
 function removeFriend() {
-  const tag = using, name = friendName();
-  if (!confirm(`Remove ${name}? You can add them again with #${tag}.`)) return;
+  const tag = using, name = friendName(), i = friends.findIndex((f) => f.account.tag === tag), old = friends[i];
   ticket++; using = null; store.set('using', null);
   friends = friends.filter((f) => f.account.tag !== tag); store.set('friends', friends);
-  load(self); $('rank').value = rank; ownLabel(); roster.close(); render(); toast(`Removed ${name}`);
+  load(self); rankMenu.set(rank); ownLabel(); leaving = true; roster.close(); render();
+  toast(`Removed ${name}`, ['Undo', () => {
+    friends = cleanFriends([...friends.slice(0, i), old, ...friends.slice(i)], known, CHECKS, self.account?.tag); store.set('friends', friends);
+    if (friends.some((f) => f.account.tag === tag)) switchTo(tag);
+  }]);
 }
 // The box for a player tag, for your own account and for a friend's.
 function tagForm(action, note, act) {
@@ -957,7 +992,7 @@ function tagForm(action, note, act) {
 }
 const TAG_HELP = "There's no password, and this site will never ask for one. The tag goes to Supercell through RoyaleAPI's proxy and is saved only in this browser.";
 function friendSheet() {
-  roster.close(); $('account').replaceChildren(); // two boxes for a tag would share one label
+  leaving = roster.open; roster.close(); $('account').replaceChildren(); // two boxes for a tag would share one label
   const note = h('p', { class: 'account-note', role: 'status' });
   openSheet("Add a friend's account", h('p', {}, 'Get picks for their brawlers and how well they play them, in real drafts and in practice. Their name then shows at the top, next to yours.'),
     tagForm('Add', note, addFriend), note, h('p', { id: 'tag-help', class: 'gist' }, `It's under their name on their in-game profile. ${TAG_HELP}`));
@@ -978,8 +1013,6 @@ function openShared() {
 }
 
 $('built').textContent = new Date(`${stats.built}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-$('rank').value = rank;
-$('rank').addEventListener('change', (e) => { rank = e.target.value; savePerson(); render(); });
 $('friend-add').addEventListener('click', friendSheet);
 $('history-open').addEventListener('click', () => { lastGone = null; historyShow = 'all'; historySheet(); });
 let installer = null;
@@ -996,10 +1029,11 @@ $('dock-undo').addEventListener('click', undo);
 $('dock-tiers').addEventListener('click', () => tierSheet());
 $('dock-find').addEventListener('click', () => { const box = $('find'); if (!box) return; box.closest('.picker').scrollIntoView({ block: 'start' }); box.focus({ preventScroll: true }); });
 {
-  const theme = $('theme'), use = (t) => { if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; };
-  const saved = store.get('theme', 'auto');
-  theme.value = ['light', 'dark'].includes(saved) ? saved : 'auto'; use(theme.value);
-  theme.addEventListener('change', () => { store.set('theme', theme.value); use(theme.value); });
+  const use = (t) => { if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; };
+  const saved = ['light', 'dark'].includes(store.get('theme', 'auto')) ? store.get('theme', 'auto') : 'auto';
+  use(saved);
+  $('theme-at').replaceWith(menu({ id: 'theme', label: 'Colours', value: saved, pick: (t) => { store.set('theme', t); use(t); },
+    groups: [{ list: [['auto', 'Same as my device'], ['light', 'Light'], ['dark', 'Dark']].map(([value, text]) => ({ value, text, art: () => h('i', { class: `swatch swatch-${value}`, 'aria-hidden': 'true' }) })) }] }));
 }
 const SHORTCUTS = [['Any letter', 'Search for a brawler or map'], ['Enter', 'Take the first result'], [',', 'Put it between names to add several at once'], ['1 to 6', 'Take a suggestion'], ['0', 'Switch between the account and in general'], ['Ctrl or Cmd + Z', 'Undo'], ['Ctrl or Cmd + Shift + Z', 'Redo'], ['Esc', 'Close a window, or stop swapping a pick'], ['?', 'Show this list']];
 const shortcuts = () => openSheet('Keyboard shortcuts', h('dl', { class: 'keys' }, SHORTCUTS.map(([k, what]) => h('div', {}, h('dt', {}, h('kbd', {}, k)), h('dd', {}, what)))));
@@ -1009,15 +1043,15 @@ $('keys-open').addEventListener('click', shortcuts);
 addEventListener('hashchange', openShared);
 addEventListener('keydown', (e) => {
   const tierBox = $('sheet').open ? $('tier-find') : null;
-  if (tierBox && /^[a-z]$/i.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && e.target !== tierBox && !e.target.matches?.('select')) { tierBox.focus({ preventScroll: true }); return; }
-  const box = $('find') ?? $('find-map'), plain = !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('dialog[open]') && !e.target.matches?.('select, textarea');
+  if (tierBox && /^[a-z]$/i.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && e.target !== tierBox) { tierBox.focus({ preventScroll: true }); return; }
+  const box = $('find') ?? $('find-map'), plain = !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('dialog[open]') && !e.target.matches?.('textarea');
   if (plain && !box?.value && !e.repeat) {
     if (e.key === '?') { e.preventDefault(); shortcuts(); return; }
     if (e.key === '0' && hasMine()) { e.preventDefault(); setView(isMine() ? 'all' : 'me'); return; }
   }
   // Typing goes to the search box wherever you are. A space still presses the button you're on.
   if (plain && /^[a-z]$/i.test(e.key) && box && !box.disabled && document.activeElement !== box) box.focus({ preventScroll: true });
-  if (/^[1-6]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !fixing && !document.querySelector('dialog[open]') && !e.target.matches?.('select') && !$('find')?.value) {
+  if (/^[1-6]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !fixing && !document.querySelector('dialog[open]') && !$('find')?.value) {
     const pick = ideas[e.key - 1];
     if (pick) { e.preventDefault(); take(pick); }
     return;
@@ -1032,7 +1066,15 @@ addEventListener('keydown', (e) => {
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
 
 const roster = $('roster');
-const boxes = () => [...roster.querySelectorAll('input')];
+let leaving = false; // the window closes because something else was chosen in it
+const boxes = () => [...$('roster-list').querySelectorAll('input')];
+const ticked = () => boxes().filter((i) => i.checked).map((i) => i.value);
+const shownBoxes = () => boxes().filter((i) => !i.closest('label').hidden);
+function countTicks() {
+  const on = ticked().length, some = shownBoxes().length < boxes().length;
+  $('roster-count').textContent = on ? `${on} ticked` : 'None ticked';
+  $('roster-all').textContent = some ? 'Tick these' : 'Tick all'; $('roster-clear').textContent = some ? 'Untick these' : 'Untick all';
+}
 const ownLabel = () => { $('roster-open').textContent = account ? account.name || 'Your account' : owned.size ? `My brawlers (${owned.size})` : matchMedia('(max-width: 36rem)').matches ? 'Connect' : 'Connect account'; };
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(); };
 function rosterList() {
@@ -1043,6 +1085,8 @@ function rosterList() {
     const p = account && (account.brawlers[b]?.power ?? 0);
     return h('label', {}, h('input', { type: 'checkbox', value: b, checked: owned.has(b) }), face(b, { size: 40, lazy: true }), h('span', {}, pretty(b), account && p < RANKED_POWER ? h('small', {}, p ? `Power ${p}` : 'Not unlocked') : null));
   }));
+  $('roster-find').value = ''; $('roster-none').textContent = '';
+  countTicks();
 }
 function accountPanel(message = '') {
   const note = h('p', { class: 'account-note', role: 'status' }, message);
@@ -1077,7 +1121,7 @@ $('backup-load').addEventListener('change', async (e) => {
   if (!file) return;
   const d = file.size < 3e6 ? unpack(await file.text().catch(() => ''), known, CHECKS) : null;
   if (!d) { note.textContent = "That isn't a Pick Prophet backup."; return; }
-  if (!confirm("Load this backup? It replaces your brawlers, rank and account here. Your drafts and friends are kept, and the backup's are added.")) return;
+  if (!await ask('Load this backup?', "It replaces your brawlers, rank and account here. Your drafts and friends are kept, and the backup's are added.", 'Load', 'solid')) return;
   ticket++; // drop any lookup still on its way
   using = null; store.set('using', null);
   view = d.view; store.set('view', view); store.set('history-since', Math.max(d.since, store.get('history-since', 0)));
@@ -1088,7 +1132,7 @@ $('backup-load').addEventListener('change', async (e) => {
   const extra = sharing ? d.history : d.history.map(withoutKey);
   sent = { ...alreadySent(extra), ...sent }; saveSent();
   saveHistory(join(history, extra).slice(0, KEEP));
-  $('rank').value = rank; ownLabel(); accountPanel(); rosterList(); render();
+  rankMenu.set(rank); ownLabel(); accountPanel(); rosterList(); render();
   note.textContent = `Loaded ${d.owned.length} brawler${d.owned.length === 1 ? '' : 's'} and ${d.history.length} draft${d.history.length === 1 ? '' : 's'}.`;
 });
 function openRoster(message = '') {
@@ -1099,16 +1143,35 @@ function openRoster(message = '') {
   roster.scrollTop = 0;
 }
 $('roster-open').addEventListener('click', () => { wantsMine = false; openRoster(); });
-$('roster-all').addEventListener('click', () => boxes().forEach((i) => { i.checked = true; }));
-$('roster-clear').addEventListener('click', () => boxes().forEach((i) => { i.checked = false; }));
+for (const [id, on] of [['roster-all', true], ['roster-clear', false]]) $(id).addEventListener('click', () => { for (const i of shownBoxes()) i.checked = on; countTicks(); });
+$('roster-list').addEventListener('change', countTicks);
+$('roster-find').addEventListener('input', (e) => {
+  const q = e.target.value.trim(), hits = q ? new Set(search(q, boxes().map((i) => i.value))) : null;
+  for (const i of boxes()) i.closest('label').hidden = !!hits && !hits.has(i.value);
+  $('roster-none').textContent = hits && !hits.size ? `No brawler matches "${q}"` : '';
+  countTicks();
+});
+// Enter ticks the best match, so you can type name after name.
+$('roster-find').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault(); // it would close the window
+  const best = e.target.value.trim() ? search(e.target.value.trim(), boxes().map((i) => i.value))[0] : null, box = boxes().find((i) => i.value === best);
+  if (box) { box.checked = !box.checked; countTicks(); e.target.select(); }
+});
 roster.addEventListener('close', () => {
   const asked = wantsMine, had = hasMine();
   wantsMine = false;
-  if (roster.returnValue !== 'save') return;
-  owned = new Set(boxes().filter((i) => i.checked).map((i) => i.value));
-  savePerson(); ownLabel();
-  if (hasMine() && (asked || !had)) { view = 'me'; store.set('view', view); }
-  render();
+  const now = ticked(), who = using, changed = now.length !== owned.size || now.some((b) => !owned.has(b));
+  const save = () => {
+    if (using !== who) return; // that was someone else's list
+    owned = new Set(now);
+    savePerson(); ownLabel();
+    if (hasMine() && (asked || !had)) { view = 'me'; store.set('view', view); }
+    render();
+  };
+  if (roster.returnValue === 'save') save();
+  else if (changed && !leaving) toast("Your ticks weren't saved", ['Save them', save]);
+  leaving = false;
 });
 ownLabel();
 render();

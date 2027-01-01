@@ -57,6 +57,9 @@ test('every map and draft stage gives five picks with reasons', () => {
 test('quick typing finds the right name', () => {
   for (const [q, want] of [['mr p', 'mr-p'], ['8bit', '8-bit'], ['primo', 'el-primo'], ['larry', 'larry-lawrie'], ['tf', 'thunder-frogs'], ['edg', 'edgar'], ['melodei', 'melodie'], ['starr', 'starr-nova'], ['max', 'max'], ['bo', 'bo']]) assert.equal(findBrawler(q).slug, want, q);
   for (const [q, want] of [["belle's", 'belles-rock'], ['safe', 'safe-zone'], ['beetles', 'dueling-beetles'], ['out in', 'out-in-the-open']]) assert.equal(findMap(q).slug, want, q);
+  for (const [q, want] of [['beles', 'belles-rock'], ['duleing', 'dueling-beetles'], ['kabom', 'kaboom-canyon']]) assert.equal(findMap(q).slug, want, `${q}: a typo in half a name`);
+  for (const [q, want] of [['mandi', 'mandy'], ['snady', 'sandy'], ['mand', 'mandy'], ['larry and lawrie', 'larry-lawrie'], ['edagr', 'edgar']]) assert.equal(findBrawler(q).slug, want, q);
+  assert.deepEqual([findBrawler('zzzz').slug, findMap('xqwv').slug, findBrawler('xy').slug], [undefined, undefined, undefined]);
   assert.ok(findBrawler('b').options.length > 5);
 });
 test('several names at once, with nicknames, and the rest reported back', () => {

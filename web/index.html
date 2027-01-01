@@ -25,15 +25,7 @@
     <label><input type="radio" name="lens" value="all"><span>In general</span></label>
     <button type="button" id="friend-add" class="quiet" hidden>Add friend</button>
   </fieldset>
-  <label class="rank"><span class="rank-text">Your rank</span>
-    <select id="rank">
-      <option value="">All ranks</option>
-      <option value="diamond">Diamond or below</option>
-      <option value="mythic">Mythic</option>
-      <option value="legendary">Legendary</option>
-      <option value="masters">Masters or Pro</option>
-    </select>
-  </label>
+  <div class="rank"><span class="rank-text" aria-hidden="true">Your rank</span><span id="rank-at"></span></div>
   <button type="button" id="tiers-open" class="quiet">Tier list</button>
   <button type="button" id="history-open" class="quiet" hidden>History</button>
   <button type="button" id="roster-open" class="quiet">Connect account</button>
@@ -54,6 +46,8 @@
   <form method="dialog">
     <h3 id="roster-can">Brawlers you can play</h3>
     <p id="roster-note"></p>
+    <div class="roster-tools"><input type="search" id="roster-find" placeholder="Find a brawler" aria-label="Find a brawler" autocomplete="off" autocapitalize="off" spellcheck="false"><span id="roster-count" role="status"></span></div>
+    <p id="roster-none" class="note" role="status"></p>
     <div id="roster-list" class="roster"></div>
     <div class="dialog-actions">
       <button type="button" id="roster-all" class="quiet">Tick all</button>
@@ -67,6 +61,13 @@
   <form method="dialog" class="sheet-head"><h2 id="sheet-title"></h2><button class="quiet">Close</button></form>
   <div id="sheet-body"></div>
 </dialog>
+<dialog id="ask" class="ask" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-text">
+  <form method="dialog">
+    <h2 id="ask-title"></h2>
+    <p id="ask-text"></p>
+    <div class="acts"><button class="quiet">Cancel</button><button id="ask-yes" value="yes" class="danger"></button></div>
+  </form>
+</dialog>
 <nav id="dock" class="dock" aria-label="Draft tools" hidden>
   <button type="button" id="dock-undo" class="quiet">Undo</button>
   <button type="button" id="dock-find" class="solid">Find a brawler</button>
@@ -75,8 +76,8 @@
 <div id="toast" role="status"></div>
 <footer>
   <div class="foot-tools">
-    <label for="theme">Colours</label>
-    <select id="theme"><option value="auto">Same as my device</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    <span aria-hidden="true">Colours</span>
+    <span id="theme-at"></span>
     <button type="button" id="keys-open" class="quiet">Keyboard shortcuts</button>
     <button type="button" id="install" class="quiet" hidden>Install as an app</button>
   </div>

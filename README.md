@@ -24,7 +24,7 @@ The switch at the top chooses who picks are for. **My account** uses your brawle
 
 Connect a player tag and it gets personal: it only suggests brawlers you have at Power 11, favours ones you play well, and fills in match results from your battle log. In solo Ranked, tell it which pick is yours and your account counts for that pick only. It can't watch a draft live, because Supercell's API only shows matches after they end.
 
-**Practice draft** puts you against bots with a random pick. Afterwards it lists the best picks you had, what was good and bad about yours, and how the two compare. Finished real drafts get the same review.
+**Practice draft** puts you against bots with a random pick. You get one ban, like in Ranked, and the bots do the other five. Afterwards it lists the best picks you had, what was good and bad about yours, and how the two compare. Finished real drafts get the same review.
 
 **Everyone's drafts**, on the map screen, shows the latest finished drafts from everybody who uses the site. Each one has the map, bans, picks, rank and result, and never a name or player tag. Untick **Show mine here** to take yours down and keep new ones to yourself. Practice drafts are never shared.
 

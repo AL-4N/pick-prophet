@@ -44,10 +44,10 @@ test('practice bots finish legal, varied and decent drafts', () => {
   const maps = Object.keys(stats.maps);
   for (let n = 0; n < 24; n++) {
     const rand = seeded(n + 7), s = state({ map: maps[n], side: n % 2 ? 'first' : 'second', bans: ['edgar'] });
-    s.bans.push(...botBans(s, 3, rand));
+    s.bans.push(...botBans(s, 5, rand));
     while (!turn(s).done) { const mine = turn(s).mine; (mine ? s.allies : s.enemies).push(botPick(mine ? s : flip(s), rand)); }
     const all = [...s.bans, ...s.allies, ...s.enemies];
-    assert.equal(new Set(all).size, 10); assert.ok(all.every((b) => brawlers.includes(b)));
+    assert.equal(new Set(all).size, 12); assert.ok(all.every((b) => brawlers.includes(b)));
     assert.ok(review(s).every((x) => x.gap < 7));
     seen.add(s.allies.join()); edge += Math.abs(compare(s).edge);
   }

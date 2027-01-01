@@ -111,7 +111,8 @@ function goHome() {
 }
 const newDraft = (map = null) => change((d) => Object.assign(d, fresh(), { shared: false }, map ? { map, phase: 'bans' } : {}));
 
-const maxBans = () => (draft.practice ? 3 : MAX_BANS); // in practice the other three come from the bots
+// Ranked gives every player one ban. In practice you get one for your pick, or all three if you pick for the whole team, and the bots do the rest.
+const maxBans = (d = draft) => (!d.practice ? MAX_BANS : d.seat === null ? 3 : 1);
 const counts = () => !draft.shared && !draft.practice; // does this draft belong in your history?
 const botTurn = () => { const t = turn(draft); return draft.practice && draft.phase === 'picks' && !t.done && !(t.mine && mineNow()); };
 function startPractice(map = pool[Math.floor(Math.random() * pool.length)]) {
@@ -508,7 +509,7 @@ function board() {
   const mood = banning || t.done ? 'neutral' : t.mine ? 'mine' : 'theirs';
   const n = draft.allies.length + draft.enemies.length;
   const solo = draft.seat !== null;
-  const title = banning ? (draft.practice ? 'Ban up to three' : 'Enter the bans') : fixing ? `Swap out ${pretty(draft[fixing.team][fixing.i])}` : t.done ? 'Draft finished'
+  const title = banning ? (!draft.practice ? 'Enter the bans' : maxBans() === 1 ? 'Your ban' : 'Your three bans') : fixing ? `Swap out ${pretty(draft[fixing.team][fixing.i])}` : t.done ? 'Draft finished'
     : botTurn() ? (t.mine ? 'Team-mate is picking' : "They're picking")
     : !t.mine ? (t.streak === 2 ? 'They pick two' : 'They pick')
     : !solo ? (t.streak === 2 ? 'Your team picks two' : 'Your team picks')
@@ -563,13 +564,13 @@ function banTray() {
     draft.side = v; draft.seat = place < 0 ? null : seats(v)[place];
   });
   return h('div', { class: 'ban-tray' },
-    h('ul', { class: 'bans' }, Array.from({ length: maxBans() }, (_, i) => {
+    h('ul', { class: `bans ${draft.practice ? 'few' : ''}` }, Array.from({ length: maxBans() }, (_, i) => {
       const b = draft.bans[i];
       return h('li', { class: b ? 'full' : '' }, b ? button([face(b), h('span', {}, pretty(b))], () => change((d) => d.bans.splice(i, 1)), '', { 'aria-label': `Remove ban on ${pretty(b)}` }) : null);
     })),
     h('fieldset', {}, h('legend', { class: 'sr' }, 'Who picks first?'), side('first', 'We pick first'), side('second', 'They pick first')),
-    h('fieldset', { class: 'seats' }, h('legend', {}, 'Which pick is yours?', help('seat')), seats(draft.side).map((i) => choice('seat', i, draft.seat === i, String(i + 1), () => { draft.seat = i; })), choice('seat', 'all', draft.seat === null, 'All', () => { draft.seat = null; })),
-    button(draft.bans.length || draft.practice ? 'Start picks' : 'Start without bans', () => change((d) => { if (d.practice) d.bans.push(...botBans({ ...d, rank: rank || null })); else if (d.bans.length) { lastBans = [...d.bans]; store.set('last-bans', lastBans); } d.phase = 'picks'; }), 'go'));
+    h('fieldset', { class: 'seats' }, h('legend', {}, 'Which pick is yours?', help('seat')), seats(draft.side).map((i) => choice('seat', i, draft.seat === i, String(i + 1), () => { draft.seat = i; if (draft.practice) draft.bans = draft.bans.slice(0, maxBans()); })), choice('seat', 'all', draft.seat === null, 'All', () => { draft.seat = null; })),
+    button(draft.bans.length || draft.practice ? 'Start picks' : 'Start without bans', () => change((d) => { if (d.practice) d.bans.push(...botBans({ ...d, rank: rank || null }, MAX_BANS - Math.max(maxBans(d), d.bans.length))); else if (d.bans.length) { lastBans = [...d.bans]; store.set('last-bans', lastBans); } d.phase = 'picks'; }), 'go'));
 }
 
 function reasonList(reasons) {
@@ -717,7 +718,7 @@ function picker(ranking = null) {
     input.value = ''; draw();
   }, 'role', { 'aria-pressed': String(role === k), disabled: full })));
   draw();
-  const label = fixing ? `Who was it instead of ${pretty(draft[fixing.team][fixing.i])}?` : full ? (draft.practice ? 'Your three bans are in' : 'All six bans are in') : banning ? 'Add a ban' : t.mine ? (draft.practice && !draft.hint ? 'Make your pick' : mineNow() ? 'Picked someone else?' : 'Who did they pick?') : 'Who did they pick?';
+  const label = fixing ? `Who was it instead of ${pretty(draft[fixing.team][fixing.i])}?` : full ? (!draft.practice ? 'All six bans are in' : maxBans() === 1 ? 'Your ban is in' : 'Your three bans are in') : banning ? 'Add a ban' : t.mine ? (draft.practice && !draft.hint ? 'Make your pick' : mineNow() ? 'Picked someone else?' : 'Who did they pick?') : 'Who did they pick?';
   return h('section', { class: 'picker' }, h('div', { class: 'picker-head' }, h('label', { for: 'find' }, label), h('div', { class: 'picker-tools' }, sort, info)), fixing ? button('Keep it', () => { fixing = null; render(); }, 'quiet') : null, input, note, roles, grid);
 }
 

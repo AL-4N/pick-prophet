@@ -130,7 +130,7 @@ export function botPick(state, rand = Math.random) {
   const list = rankAll({ ...state, owned: null, me: null }, false).slice(0, 8).map((p) => ({ slug: p.slug, score: p.total }));
   return draw(list, 1.2, rand).slug;
 }
-export function botBans(state, count = 3, rand = Math.random) {
+export function botBans(state, count, rand = Math.random) {
   const bans = [];
   while (bans.length < count) bans.push(draw(suggestBans({ ...state, bans: [...state.bans, ...bans] }, 8).map((b) => ({ slug: b.slug, score: b.value })), 1.5, rand).slug);
   return bans;

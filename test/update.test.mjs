@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readPool, readIndex, thirdThursday } from '../scripts/pages.mjs';
 import { problems } from '../scripts/check-data.mjs';
-import { SITES, match, usable, average } from '../scripts/tierlists.mjs';
+import { SITES, match, usable, average, recent } from '../scripts/tierlists.mjs';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`data/${f}`, import.meta.url), 'utf8'));
 const good = load('stats.json'), model = load('model.json');
@@ -57,11 +57,21 @@ test('reads each tier list, and leaves out a page it can no longer read', () => 
   assert.deepEqual(read('BrawlZone', 'self.__next_f.push([1,"{\\"id\\":1,\\"name\\":\\"MR. P\\",\\"href\\":\\"/brawlers/mr-p\\",\\"tier\\":\\"S\\"},{\\"href\\":\\"/brawlers/chuck\\",\\"tier\\":\\"A\\"}"])'), want);
   assert.deepEqual(read('BrawlLab', '<h3>S tier (1)</h3><a href="/brawlers/mr-p">x</a><h3>A tier (1)</h3><a href="/brawlers/chuck">x</a><h2>More</h2><a href="/brawlers/8-bit">x</a>'), want);
   assert.deepEqual(read('DraftMeta', '<div class="dm-tlb-row"><span>S</span><ul><a class="dm-tlb-tile" aria-label="Mr. P"></ul></div><div class="dm-tlb-row"><span>A</span><ul><a class="dm-tlb-tile" aria-label="Chuck"></ul></div>'), want);
-  assert.deepEqual(read('BrawlMetrics', '<div class="tb-row tb-row-splus"><span class="tb-lab-code">S+</span><a class="tb-cell" href="/brawlers/mr-p"></a></div><div class="tb-row tb-row-a"><span class="tb-lab-code">A</span><a class="tb-cell" href="/brawlers/chuck"></a></div>'), want);
-  assert.deepEqual(read('tierlist.gg', '<p>S A B C D</p> <b>Mr. P</b> 58.4% , 1st of 109 Tier S Wins. Follow <b>Chuck</b> 56% , 3rd of 109 Tier A <b>Larry &amp; Lawrie</b> 50.1% , 9th of 109 Tier C'), { ...want, 'larry-lawrie': 2 });
   const slugs = Array.from({ length: 100 }, (_, i) => `b${i}`), list = Object.fromEntries(slugs.map((s, i) => [s, 1 + (i % 5)]));
   assert.ok(usable(list, slugs));
   assert.ok(!usable(Object.fromEntries(slugs.slice(0, 40).map((s, i) => [s, 1 + (i % 5)])), slugs));
   assert.ok(!usable(Object.fromEntries(slugs.map((s) => [s, 5])), slugs));
   assert.deepEqual(average([{ a: 5, b: 1 }, { a: 4 }, { a: 4, c: 3 }], ['a', 'b', 'c']), { a: 4.33 });
+});
+test('a tier list only counts if it says which days it covers, and they are recent', () => {
+  const now = Date.parse('2026-12-31T20:00:00Z'), since = (name, html, at = now) => SITES.find((s) => s.name === name).since(html, at);
+  assert.equal(since('BrawlZone', 'across 61,993 decided Ranked battles over the last 7d. Mr. P'), '2026-12-24');
+  assert.equal(since('BrawlLab', '568,205 matches on 24 maps from the last 20 days, played'), '2026-12-11');
+  assert.equal(since('DraftMeta', '<span class="dm-tlb-chip">2 Dec – 31 Dec<!-- --> · 75,887,417 battles</span>'), '2026-12-02');
+  assert.equal(since('DraftMeta', '<span class="dm-tlb-chip">12 Nov – 31 Dec</span>'), '2026-11-12');
+  assert.equal(since('DraftMeta', '<span class="dm-tlb-chip">17 Dec – 15 Jan</span>', Date.parse('2027-01-15T12:00:00Z')), '2026-12-17');
+  for (const s of SITES) assert.equal(s.since('<p>no dates here</p>', now), null, s.name);
+  assert.ok(recent('2026-12-02', now));
+  assert.ok(!recent('2026-11-19', now), 'November games are out');
+  assert.ok(!recent(null, now));
 });

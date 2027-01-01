@@ -8,7 +8,7 @@ Enter the map, bans and picks from a Brawl Stars Ranked draft. It shows the best
 
 It also shows their best picks on their turn, who each brawler beats and loses to, and who wins most on each map. You can mark drafts won or lost, share a draft as a link, undo with Cmd+Z or Ctrl+Z, and add the site to your phone's home screen.
 
-**Practice drafts** put you on a random side against bots, so you can train without a match. After any draft, **pick review** replays it and shows how close each of your picks was to the best one at that moment. There's a **tier list**, averaged from five Ranked tier lists, for all maps together, each mode and every map. It shows every brawler's best counter, target, team-mate, map and mode, and an info page for every brawler with their best maps, matchups and team-mates.
+**Practice drafts** put you on a random side against bots, so you can train without a match. After any draft, **pick review** replays it and shows how close each of your picks was to the best one at that moment. There's a **tier list**, averaged from three Ranked tier lists that only use games from the last month, for all maps together, each mode and every map. It shows every brawler's best counter, target, team-mate, map and mode, and an info page for every brawler with their best maps, matchups and team-mates.
 
 Every suggestion can explain itself. **Why?** and **Explain the score** break the number down into its parts, for picks, bans and what the other team might do. The round **?** buttons explain the rest. **Compare** puts any two brawlers side by side.
 
@@ -107,7 +107,7 @@ How much each part counts is a judgment call. It hasn't been tested on full real
 
 ## Credits
 
-The tier list averages the Ranked lists of [BrawlZone](https://brawlzone.net/tier-list/ranked), [BrawlLab](https://brawllab.gg/meta), [DraftMeta](https://draftmeta.com/games/brawl-stars/tier-list), [BrawlMetrics](https://brawlmetrics.gg/tier-list/ranked) and [tierlist.gg](https://tierlist.gg/brawl-stars). Only the average is stored here.
+The tier list averages the Ranked lists of [BrawlZone](https://brawlzone.net/tier-list/ranked), [BrawlLab](https://brawllab.gg/meta) and [DraftMeta](https://draftmeta.com/games/brawl-stars/tier-list?lvl=all&patch=30d). Only the average is stored here.
 
 Stats come from [BrawlZone](https://brawlzone.net), which samples Ranked battles through the official Brawl Stars API. They belong to BrawlZone, so ask them before using this for anything bigger than a personal tool.
 

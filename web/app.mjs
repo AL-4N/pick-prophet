@@ -219,7 +219,7 @@ function tierSheet(map = stats.maps[draft.map] ? draft.map : 'all', back = null)
     h('div', { class: 'roles', role: 'group', 'aria-label': 'Show one class' }, ROLES.map(([k, label]) => button(label, () => { tierRole = tierRole === k ? null : k; again(); }, 'role', { 'aria-pressed': String(tierRole === k) }))),
     all.slice(0, -1).map(row),
     h('details', { class: 'weak' }, h('summary', {}, `D tier, ${weak.list.filter((x) => show(x.slug)).length} brawlers`), row(weak)),
-    h('p', { class: 'gist' }, LISTS.length ? ['The average of ', ...LISTS.flatMap((l, i) => [i ? (i === LISTS.length - 1 ? ' and ' : ', ') : '', h('a', { href: l.url, target: '_blank', rel: 'noopener' }, l.name)]), ` from ${shortDay(stats.lists.at)}${map === 'all' ? '' : `, moved up or down by how each brawler does ${stats.maps[map] ? 'on this map' : 'in this mode'}`}${rank ? ', and shifted to your rank' : ''}. `] : null, "It doesn't know who's banned or picked, so in a draft go by the suggestions."));
+    h('p', { class: 'gist' }, LISTS.length ? ['The average of ', ...LISTS.flatMap((l, i) => [i ? (i === LISTS.length - 1 ? ' and ' : ', ') : '', h('a', { href: l.url, target: '_blank', rel: 'noopener' }, l.name)]), `, from Ranked games between ${shortDay(`${stats.lists.since}T12:00`)} and ${shortDay(stats.lists.at)}${map === 'all' ? '' : `, moved up or down by how each brawler does ${stats.maps[map] ? 'on this map' : 'in this mode'}`}${rank ? ', and shifted to your rank' : ''}. `] : null, "It doesn't know who's banned or picked, so in a draft go by the suggestions."));
 }
 function brawlerSheet(slug, back = null) {
   const again = () => brawlerSheet(slug, back);

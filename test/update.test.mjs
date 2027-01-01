@@ -6,6 +6,8 @@ import { problems } from '../scripts/check-data.mjs';
 import { mapScores, modeScores, startFrom } from '../scripts/mapstats.mjs';
 import { SITES, match, usable, average, recent, ninjaList, blend } from '../scripts/tierlists.mjs';
 import { pointsAt, banBonus } from '../src/tierpoints.mjs';
+import { why, late } from '../scripts/due.mjs';
+import { agent } from '../scripts/auto-setup.mjs';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`data/${f}`, import.meta.url), 'utf8'));
 const good = load('stats.json'), model = load('model.json');
@@ -125,4 +127,23 @@ test('a tier list only counts if it says which days it covers, and they are rece
   assert.ok(recent('2026-12-02', now));
   assert.ok(!recent('2026-11-19', now), 'November games are out');
   assert.ok(!recent(null, now));
+});
+test('an update is due when the maps change, a season starts or a week has passed', () => {
+  const stats = { built: '2027-01-14', season: { ends: '2027-01-21' }, maps: { a: {}, b: {} } }, pool = (ends, ...m) => ({ ends, maps: Object.fromEntries(m.map((x) => [x, 'heist'])) });
+  const on = (d) => Date.parse(`${d}T12:00:00Z`);
+  assert.equal(why(stats, pool('2027-01-21', 'a', 'b'), on('2027-01-18')), null);
+  assert.equal(why(stats, pool('2027-01-21', 'a', 'b'), on('2027-01-18'), true), 'you asked for it');
+  assert.match(why(stats, pool('2027-02-18', 'a', 'c'), on('2027-01-18')), /new: c, gone: b/);
+  assert.match(why(stats, pool('2027-01-21', 'a', 'b'), on('2027-01-21')), /7 days old/);
+  const fresh = { ...stats, built: '2027-01-20' };
+  assert.equal(why(fresh, pool('2027-02-18', 'a', 'b'), on('2027-01-21')), 'a new season started');
+  assert.equal(why(fresh, pool('2027-01-21', 'a', 'b'), on('2027-01-21')), null, 'the page has not moved on yet');
+  assert.equal(why(fresh, pool(null, 'a', 'b'), on('2027-01-21')), null);
+  assert.equal(late(stats, on('2027-01-22')), null, 'a day to catch up');
+  assert.match(late(stats, on('2027-01-23')), /season ended/);
+  assert.match(late({ ...stats, season: null }, on('2027-01-25')), /11 days old/);
+});
+test('the daily job survives odd folder names', () => {
+  const p = agent({ label: 'x', node: '/n & n/node', copy: '/a <b>/site', log: '/l', env: { K: '"&"' } });
+  assert.ok(p.includes('<string>/n &amp; n/node</string>') && p.includes('/a &lt;b&gt;/site/scripts/auto.mjs') && p.includes('<key>K</key><string>"&amp;"</string>'));
 });

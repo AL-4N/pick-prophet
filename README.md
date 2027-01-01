@@ -70,9 +70,16 @@ To try player tags locally, put `BRAWL_API_KEY=your-key` in a file called `.dev.
 
 ## Updates
 
-The site keeps itself current. Every day, a GitHub Action (`.github/workflows/update.yml`) loads BrawlZone's Ranked page. If the maps changed, or the stats are a week old, it refreshes everything, checks it, and publishes it. That takes about 15 minutes, because it loads one page every 3 seconds to go easy on BrawlZone.
+The update runs once a day on a Mac, because BrawlZone doesn't answer GitHub's servers. Turn it on once:
 
-If anything looks wrong, like missing maps, impossible win rates or a page that no longer reads right, nothing is published. The site stays as it was and GitHub emails you. To run it yourself, open **Actions**, **Update maps and stats**, **Run workflow**.
+    npm run auto:on      every day at 12:15, or when the Mac next wakes up
+    npm run auto         is it on, and how did the last run go?
+    npm run auto:now     run it now
+    npm run auto:off     stop it
+
+It works in its own copy of the project, in `~/Library/Application Support/Pick Prophet`. Each day it loads BrawlZone's Ranked page. If the maps changed, a new season started or the stats are a week old, it refreshes everything, checks it, and pushes it to `main`. That takes about 15 minutes, because it loads one page every 3 seconds to go easy on BrawlZone.
+
+If anything looks wrong, like missing maps, impossible win rates or a page that no longer reads right, nothing is published. The site stays as it was and you get a notification on the Mac.
 
 New maps and brawlers work right away with average ratings for their mode or class. For better picks, add a row to `data/maps.tsv` or `data/traits.tsv`. Maps that left Ranked stay on a list, so old drafts and links still open.
 
@@ -94,7 +101,9 @@ Scores are in rough win-rate points.
 - **Risk**: strong counters they can still pick
 - **You** (with a player tag): how your best trophies on that brawler compare with your others, your recent wins with it, and missing gadgets, Star Powers or gears. Between -5 and +4
 
-How much each part counts is a judgment call. It hasn't been tested on full real drafts, so treat the score as a guide, not a win chance. It assumes a 1-2-2-1 pick order.
+How much each part counts is a judgment call, so treat the score as a guide, not a win chance. It assumes a 1-2-2-1 pick order.
+
+**Does it work?** The first picks were tested on 3.1 million picks from 1 January 2027, after the stats were made (games from [Brawl Time Ninja](https://brawltime.ninja/tier-list/ranked)). The top 5 on each map had a win rate 5.0 points above the average pick there. A plain tier list got 2.3 and the best win rates of the last month got 5.4, so for first picks the extra rules don't help yet. Later picks, where counters matter, haven't been tested. `scripts/newgames.mjs` runs this test.
 
 ## Files
 
@@ -109,8 +118,8 @@ How much each part counts is a judgment call. It hasn't been tested on full real
 - `web/`: the website
 - `web/img/`: brawler and map pictures
 - `docs/`: the screenshots on this page
-- `scripts/`: downloading stats and pictures, building and checking data, building the site
-- `.github/workflows/update.yml`: the automatic update
+- `scripts/`: downloading stats and pictures, building and checking data, testing picks on newer games, building the site
+- `scripts/auto.mjs`: the daily update
 - `test/`: tests. `test/data/` is a frozen copy of the stats for them, and `test/live/` checks the real ones
 - `data/traits.tsv` and `data/maps.tsv`: hand-made ratings, fine to edit
 

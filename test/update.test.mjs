@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readPool, readIndex, thirdThursday } from '../scripts/pages.mjs';
 import { problems } from '../scripts/check-data.mjs';
+import { SITES, match, usable, average } from '../scripts/tierlists.mjs';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`data/${f}`, import.meta.url), 'utf8'));
 const good = load('stats.json'), model = load('model.json');
@@ -49,4 +50,18 @@ test('broken data is never published', () => {
   };
   for (const [text, edit] of Object.entries(cases)) assert.match(found(edit), new RegExp(text));
   assert.match(problems(good, { ...model, accuracy: 0.5 }, good).join(), /right winner only 50%/);
+});
+test('reads each tier list, and leaves out a page it can no longer read', () => {
+  const read = (name, html) => match(SITES.find((s) => s.name === name).read(html), ['mr-p', 'chuck', 'larry-lawrie', '8-bit']);
+  const want = { 'mr-p': 5, chuck: 4 };
+  assert.deepEqual(read('BrawlZone', 'self.__next_f.push([1,"{\\"id\\":1,\\"name\\":\\"MR. P\\",\\"href\\":\\"/brawlers/mr-p\\",\\"tier\\":\\"S\\"},{\\"href\\":\\"/brawlers/chuck\\",\\"tier\\":\\"A\\"}"])'), want);
+  assert.deepEqual(read('BrawlLab', '<h3>S tier (1)</h3><a href="/brawlers/mr-p">x</a><h3>A tier (1)</h3><a href="/brawlers/chuck">x</a><h2>More</h2><a href="/brawlers/8-bit">x</a>'), want);
+  assert.deepEqual(read('DraftMeta', '<div class="dm-tlb-row"><span>S</span><ul><a class="dm-tlb-tile" aria-label="Mr. P"></ul></div><div class="dm-tlb-row"><span>A</span><ul><a class="dm-tlb-tile" aria-label="Chuck"></ul></div>'), want);
+  assert.deepEqual(read('BrawlMetrics', '<div class="tb-row tb-row-splus"><span class="tb-lab-code">S+</span><a class="tb-cell" href="/brawlers/mr-p"></a></div><div class="tb-row tb-row-a"><span class="tb-lab-code">A</span><a class="tb-cell" href="/brawlers/chuck"></a></div>'), want);
+  assert.deepEqual(read('tierlist.gg', '<p>S A B C D</p> <b>Mr. P</b> 58.4% , 1st of 109 Tier S Wins. Follow <b>Chuck</b> 56% , 3rd of 109 Tier A <b>Larry &amp; Lawrie</b> 50.1% , 9th of 109 Tier C'), { ...want, 'larry-lawrie': 2 });
+  const slugs = Array.from({ length: 100 }, (_, i) => `b${i}`), list = Object.fromEntries(slugs.map((s, i) => [s, 1 + (i % 5)]));
+  assert.ok(usable(list, slugs));
+  assert.ok(!usable(Object.fromEntries(slugs.slice(0, 40).map((s, i) => [s, 1 + (i % 5)])), slugs));
+  assert.ok(!usable(Object.fromEntries(slugs.map((s) => [s, 5])), slugs));
+  assert.deepEqual(average([{ a: 5, b: 1 }, { a: 4 }, { a: 4, c: 3 }], ['a', 'b', 'c']), { a: 4.33 });
 });

@@ -7,7 +7,7 @@
     "draft": "node src/cli.mjs",
     "test": "PP_DATA=test/data node --test \"test/*.test.mjs\" && node --test \"test/live/*.test.mjs\"",
     "build": "node scripts/site.mjs",
-    "refresh": "node scripts/fetch.mjs --force && node scripts/build.mjs && node scripts/evaluate.mjs && node scripts/check-data.mjs && node scripts/images.mjs",
+    "refresh": "node scripts/fetch.mjs --force && node scripts/build.mjs && node scripts/tierlists.mjs && node scripts/evaluate.mjs && node scripts/check-data.mjs && node scripts/images.mjs",
     "check": "node scripts/evaluate.mjs"
   },
   "engines": {

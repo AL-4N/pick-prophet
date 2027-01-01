@@ -1,6 +1,6 @@
 import { stats, traits, mapTraits, mapInfo, pastMaps, brawlers, pretty } from './src/data.mjs';
 import { suggest, suggestBans, rankAll, scorePick, compare, prepare, turn, versus, seats, yours, ORDER } from './src/engine.mjs';
-import { tiers, mapsIn, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard, TELLING, CLOSE as NEAR } from './src/coach.mjs';
+import { tiers, bestOf, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard, TELLING, CLOSE as NEAR } from './src/coach.mjs';
 import { explainPick, explainLead, explainGap, explainBan, theirReasons } from './src/explain.mjs';
 import { helpTexts, freshness } from './src/help.mjs';
 import { pack, unpack, join } from './backup.mjs';
@@ -182,15 +182,23 @@ function mapSheet(map, back = null) {
       h('p', { class: 'gist' }, 'Few games each, so take these lightly.')] : null,
       stats.maps[map] ? button('Full tier list', () => tierSheet(map, again), 'quiet more') : null)));
 }
-let tierRole = null, tierMine = false;
-const whereName = (where) => (where === 'all' ? 'all Ranked maps' : pretty(where));
-const tierTile = (x, where, back) => h('li', {}, button([face(x.slug, { size: 44, lazy: true }), h('span', {}, pretty(x.slug))], () => brawlerSheet(x.slug, back), 'tile', { title: `${pts(x.value)} on ${whereName(where)}` }));
+let tierRole = null, tierMine = false, tierFull = true;
+const LISTS = stats.lists?.from ?? [];
+const shortDay = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+const tierTile = (x, back) => h('li', {}, button([face(x.slug, { size: 44, lazy: true }), h('span', {}, pretty(x.slug))], () => brawlerSheet(x.slug, back), 'tile'));
+const tierOf = (slug) => tiers('all', rank || null).find((t) => t.list.some((x) => x.slug === slug)).name;
+const mini = (b) => [face(b, { size: 28, lazy: true }), pretty(b)];
+// Best counter, best target, best team-mate, best map and best mode
+function bestList(slug) {
+  const b = bestOf(slug), row = (name, value) => (value ? h('div', {}, h('dt', {}, name), h('dd', {}, value)) : null);
+  return h('dl', { class: 'bests' }, row('Best counter', b.counter && mini(b.counter.slug)), row('Best against', b.prey && mini(b.prey.slug)), row('Best with', b.mate && mini(b.mate.slug)), row('Best map', pretty(b.map)), row('Best mode', pretty(b.mode)));
+}
 // Under the maps, so the best brawlers right now are one glance away.
 function tierPreview() {
   return h('section', { class: 'now' },
     h('div', { class: 'now-head' }, h('h2', {}, 'Tier list'), button('Full tier list', () => tierSheet('all'), 'quiet')),
-    h('p', { class: 'gist' }, `The strongest brawlers across all ${pool.length} Ranked maps${rank ? ', at your rank' : ''}.`),
-    tiers('all', rank || null).slice(0, 2).filter((t) => t.list.length).map((t) => h('div', { class: `tier tier-${t.name}` }, h('h3', {}, t.name), h('ul', {}, t.list.map((x) => tierTile(x, 'all', null))))));
+    h('p', { class: 'gist' }, `${LISTS.length ? `The average of ${LISTS.length} Ranked tier lists` : 'The strongest brawlers in Ranked'}${rank ? ', shifted to your rank' : ''}. Tap one for its best counter, map and team-mate.`),
+    tiers('all', rank || null).slice(0, 2).filter((t) => t.list.length).map((t) => h('div', { class: `tier tier-${t.name}` }, h('h3', {}, t.name), h('ul', {}, t.list.map((x) => tierTile(x, null))))));
 }
 function tierSheet(map = stats.maps[draft.map] ? draft.map : 'all', back = null) {
   const again = () => tierSheet(map, back), option = (value, text) => h('option', { value, selected: value === map }, text);
@@ -199,17 +207,19 @@ function tierSheet(map = stats.maps[draft.map] ? draft.map : 'all', back = null)
   const row = (t) => {
     const list = t.list.filter((x) => show(x.slug));
     return h('div', { class: `tier tier-${t.name}` }, h('h3', {}, t.name),
-      list.length ? h('ul', {}, list.map((x) => tierTile(x, map, again))) : h('p', { class: 'gist' }, 'Nobody'));
+      list.length && tierFull ? h('ul', { class: 'full' }, list.map((x) => h('li', {}, button([face(x.slug, { size: 48, lazy: true }), h('span', {}, pretty(x.slug))], () => brawlerSheet(x.slug, again), 'tile'), bestList(x.slug))))
+      : list.length ? h('ul', {}, list.map((x) => tierTile(x, again))) : h('p', { class: 'gist' }, 'Nobody'));
   };
   const all = tiers(map, rank || null), weak = all.at(-1);
   sheetFrom(back, 'Tier list',
     h('div', { class: 'tier-tools' }, h('label', { for: 'tier-map', class: 'sr' }, 'Map or mode'), pick,
       help('tiers', again),
+      button('Best picks', () => { tierFull = !tierFull; again(); }, 'role', { 'aria-pressed': String(tierFull) }),
       owned.size ? button('Only mine', () => { tierMine = !tierMine; again(); }, 'role', { 'aria-pressed': String(tierMine) }) : null),
     h('div', { class: 'roles', role: 'group', 'aria-label': 'Show one class' }, ROLES.map(([k, label]) => button(label, () => { tierRole = tierRole === k ? null : k; again(); }, 'role', { 'aria-pressed': String(tierRole === k) }))),
     all.slice(0, -1).map(row),
     h('details', { class: 'weak' }, h('summary', {}, `D tier, ${weak.list.filter((x) => show(x.slug)).length} brawlers`), row(weak)),
-    h('p', { class: 'gist' }, `${stats.maps[map] ? `From Ranked win rates on this map, then ${pretty(stats.maps[map].mode)}, then overall` : `The average over ${map === 'all' ? `all ${pool.length} Ranked maps` : `the ${mapsIn(map).length} ${pretty(map)} maps`}, so some brawlers rank higher on single maps`}${rank ? ', shifted to your rank' : ''}. It doesn't know who's banned or picked, so in a draft go by the suggestions.`));
+    h('p', { class: 'gist' }, LISTS.length ? ['The average of ', ...LISTS.flatMap((l, i) => [i ? (i === LISTS.length - 1 ? ' and ' : ', ') : '', h('a', { href: l.url, target: '_blank', rel: 'noopener' }, l.name)]), ` from ${shortDay(stats.lists.at)}${map === 'all' ? '' : `, moved up or down by how each brawler does ${stats.maps[map] ? 'on this map' : 'in this mode'}`}${rank ? ', and shifted to your rank' : ''}. `] : null, "It doesn't know who's banned or picked, so in a draft go by the suggestions."));
 }
 function brawlerSheet(slug, back = null) {
   const again = () => brawlerSheet(slug, back);
@@ -222,9 +232,10 @@ function brawlerSheet(slug, back = null) {
     h('div', { class: 'about' }, face(slug, { size: 96 }), h('div', {},
       h('p', {}, h('strong', {}, ROLE_NAME[traits[slug].role] ?? 'New')),
       traits[slug].conf === 0 ? h('p', { class: 'gist' }, "New here, so where there's no data yet its strengths are guessed from its class.") : null,
-      h('p', {}, all ? `Wins ${all.wr.toFixed(1)}% of Ranked games. In ${all.pick.toFixed(1)}% of picks and banned in ${all.ban.toFixed(0)}% of drafts.` : 'Too new for Ranked stats.'),
+      h('p', {}, all ? `${tierOf(slug)} tier overall. Wins ${all.wr.toFixed(1)}% of Ranked games. In ${all.pick.toFixed(1)}% of picks and banned in ${all.ban.toFixed(0)}% of drafts.` : 'Too new for Ranked stats.'),
       mine ? h('p', { class: 'gist' }, `Yours is Power ${mine.power} with a best of ${mine.best.toLocaleString('en-US')} trophies.`) : null,
       all ? button(favs.has(slug) ? '★ Favourite' : 'Add to favourites', () => { const next = new Set(favs); if (!next.delete(slug)) next.add(slug); setFavs(next); again(); }, `quiet ${favs.has(slug) ? 'is-fav' : ''}`, { 'aria-pressed': String(favs.has(slug)) }) : null)),
+    all ? bestList(slug) : null,
     now ? h('section', { class: 'in-draft' }, h('h3', {}, 'In this draft'), h('p', { class: 'score' }, pts(now.total)), reasonList(now.reasons), h('div', { class: 'acts' }, button(`Pick ${pretty(slug)}`, () => { $('sheet').close(); take(slug); }, 'solid'), button('Explain the score', () => scoreSheet(now, null, again), 'quiet'), top ? button(`Compare with ${top.name}`, () => compareSheet(now, top, again), 'quiet') : null)) : null,
     all ? h('section', {}, h('h3', {}, 'Best maps'), h('ul', { class: 'best-maps' }, bestMaps(slug, rank || null).map((m) => h('li', {}, button([mapPicture(m.map), h('span', {}, pretty(m.map))], () => mapSheet(m.map, again), 'map'))))) : null,
     group('Beats', b?.strong), group('Loses to', b?.weak), group('Good with', Object.fromEntries(Object.entries(b?.mates ?? {}).filter(([, x]) => x.d > 0))));

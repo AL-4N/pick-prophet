@@ -100,6 +100,7 @@ for (const m of Object.keys(stats.maps)) if (!knownMaps.has(m)) warn.push(`NEW M
 // Maps that left the pool stay on a list with their mode, so old drafts on them still open.
 stats.past = { ...before.past, ...Object.fromEntries(Object.entries(before.maps ?? {}).map(([m, x]) => [m, x.mode])) };
 for (const m of Object.keys(stats.maps)) delete stats.past[m];
+if (before.lists) stats.lists = before.lists; // refreshed by scripts/tierlists.mjs
 stats.names = { ...before.names, ...pool.names };
 await writeFile(new URL('ids.json', RAW), JSON.stringify(Object.fromEntries(Object.entries(index).map(([s, b]) => [s, b.id])))); // for the pictures
 

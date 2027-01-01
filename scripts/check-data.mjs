@@ -32,7 +32,10 @@ export function problems(next, model, last = null) {
   need(between(model.accuracy, 0.65, 1), `estimates pick the right winner only ${(100 * model.accuracy).toFixed(0)}% of the time`);
   need(Object.values(model.table).every((r) => Object.values(r).every((d) => between(d, -60, 60))), 'an estimated matchup is impossible');
 
+  if (next.lists) need(Object.keys(next.lists.points).length >= 80 && Object.values(next.lists.points).every((p) => between(p, 1, 5)) && next.lists.from.length >= 3, 'the averaged tier list is incomplete');
+
   if (last) {
+    need(!last.lists || next.lists, 'the averaged tier list is missing');
     const gone = Object.keys(last.overall).filter((b) => !next.overall[b]);
     need(gone.length <= 3, `${gone.length} brawlers disappeared: ${gone.slice(0, 8).join(', ')}`);
     need(pairs(next) >= 0.7 * pairs(last), `${pairs(next)} matchup numbers, down from ${pairs(last)}`);

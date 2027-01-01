@@ -39,9 +39,10 @@ export const helpTexts = ({ CLEAR }) => ({
     'They come from real Ranked games where there are enough. The rest are estimated from both kits.',
     'Use it to choose who to fight and who to avoid.']],
   tiers: ['What the tiers mean', [
-    `S: ${from.S} points or more above average. A: ${from.A} to ${from.S}. B: ${from.B} to ${from.A}. C: down to ${String(from.C).replace('-', '−')}. D: lower than that.`,
-    "It's how strong each one is before anyone picks. Once a draft starts, counters and team-mates can change a lot.",
-    "The lists for a mode or for all maps are averages, so a brawler who's great on one map and poor on the rest lands in the middle. For a draft, choose the map you're on."]],
+    `The overall list is the average of other Ranked tier lists that are based on real matches. S counts as 5 points, A as 4, down to D as 1. An average of ${from.S} or more is S, ${from.A} is A, ${from.B} is B and ${from.C} is C.`,
+    'For one mode, map or rank, a brawler moves up or down if it does better or worse there than it usually does.',
+    "Best counter is who beats it by the most in real matches. Best against is who it beats by the most.",
+    "Once a draft starts, counters and team-mates can change a lot, so go by the suggestions then."]],
 });
 
 // ---------- how fresh the maps and stats are ----------

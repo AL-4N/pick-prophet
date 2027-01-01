@@ -314,3 +314,13 @@ footer { padding-block: 1.25rem 2rem; font-size: .85rem; color: var(--soft); dis
 .now { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
 .now-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .2rem; } .now-head h2 { font-size: 1.5rem; font-weight: 900; }
 .now .gist { margin-bottom: .8rem; } .now .tier:first-of-type { border: 0; }
+
+/* Tier list with the best counter, team-mate, map and mode of each brawler */
+.tier .full { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.full li { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr); gap: .8rem; align-items: center; padding: .4rem 0; border-top: 1px solid var(--line); } .full li:first-child { border: 0; padding-top: 0; }
+.bests { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem .7rem; } .about + .bests { margin: 1rem 0; }
+.bests dt { color: var(--soft); font-size: .78rem; } .bests dd { display: flex; align-items: center; gap: .35rem; min-height: 28px; font-size: .85rem; font-weight: 700; line-height: 1.15; margin: 0; } .bests .face { border-radius: 4px; flex: none; }
+@media (max-width: 640px) {
+  .tier .full { grid-template-columns: minmax(0, 1fr); } .full li { grid-template-columns: 4rem minmax(0, 1fr); align-items: start; gap: .6rem; }
+  .bests { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bests dd { font-size: .8rem; }
+}

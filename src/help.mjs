@@ -7,7 +7,8 @@ export const helpTexts = ({ CLEAR }) => ({
     'It adds up five things: how strong a brawler is on this map, who it counters, how it fits your team, how easily they can counter it, and how well you play it (if your account is connected).',
     '0 is an average pick. +3 is strong, and below −2 is usually a mistake.',
     "Points are roughly win rate, but it's a guide. It can't see skill, and some matchups are estimates.",
-    'If you choose a rank at the top, win rates shift to how brawlers do at that rank.']],
+    'If you choose a rank at the top, win rates shift to how brawlers do at that rank.',
+    'The switch at the top decides who picks are for. My account uses only brawlers you can play and how well you play them. In general uses everyone and leaves you out of it.']],
   bans: ['How ban ideas work', [
     "Each brawler gets points for being strong on this map and for how often other players ban it. It loses points if it's easy to counter.",
     "So the top ones are strong, and hard to deal with if they get through.",
@@ -39,8 +40,10 @@ export const helpTexts = ({ CLEAR }) => ({
     'They come from real Ranked games where there are enough. The rest are estimated from both kits.',
     'Use it to choose who to fight and who to avoid.']],
   tiers: ['What the tiers mean', [
-    `The overall list is the average of other Ranked tier lists that are based on real matches. S counts as 5 points, A as 4, down to D as 1. An average of ${from.S} or more is S, ${from.A} is A, ${from.B} is B and ${from.C} is C.`,
-    'For one mode, map or rank, a brawler moves up or down if it does better or worse there than it usually does.',
+    `The list is the average of other Ranked tier lists that are based on real matches from the last month. S counts as 5 points, A as 4, down to D as 1. An average of ${from.S} or more is S, ${from.A} is A, ${from.B} is B and ${from.C} is C.`,
+    'Brawl Time Ninja counts twice, because it is the biggest source. Half of the average comes from everyone in Ranked. The other half comes from your rank, or from Masters and Pro if you have not chosen one, so beating weaker teams is not enough to reach S.',
+    'A brawler banned in at least 20% of drafts goes up half a tier, and at 40% a whole one. Win rates miss how good those are, because they rarely get through.',
+    'For one mode or map, a brawler moves up or down if it does better or worse there than it usually does.',
     "Best counter is who beats it by the most in Ranked, compared with how often both usually win. Best against is the other way round. Best with can include trophy games.",
     "Once a draft starts, counters and team-mates can change a lot, so go by the suggestions then."]],
 });

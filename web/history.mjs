@@ -13,6 +13,15 @@ export function record(list) {
   return { all: count(() => true), ahead: count((x) => x.edge >= CLEAR), behind: count((x) => x.edge <= -CLEAR) };
 }
 
+// How today is going, and how many in a row have gone the same way.
+export function form(list, now = Date.now()) {
+  const done = list.filter((x) => x.result).sort((a, b) => b.at - a.at), day = new Date(now).toDateString();
+  const today = done.filter((x) => new Date(x.at).toDateString() === day), won = today.filter((x) => x.result === 'won').length;
+  let run = 0;
+  while (run < done.length && done[run].result === done[0].result) run++;
+  return { won, lost: today.length - won, run, last: done[0]?.result ?? null };
+}
+
 // Wins by map, by who you played, and against whom. "me" is only known if you set your pick or connected an account.
 export function breakdown(list) {
   const count = (keys) => {

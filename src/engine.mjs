@@ -232,7 +232,8 @@ export function available(state) {
 }
 
 // Everyone who can still be picked, best first. "mine" limits it to your brawlers and adds your account.
-export const rankAll = (state, mine = yours(state)) => available(state).filter((b) => !mine || !state.owned || state.owned.has(b))
+// state.skip holds brawlers you don't want suggested in this draft.
+export const rankAll = (state, mine = yours(state)) => available(state).filter((b) => (!mine || !state.owned || state.owned.has(b)) && !state.skip?.includes(b))
   .map((b) => scorePick(b, state, { mine })).sort((a, b) => b.total - a.total);
 
 export function suggest(state, count = 5) {

@@ -7,6 +7,13 @@ export function toHash(d) {
   return `#m=${d.map}&s=${d.side}${list('b', d.bans)}${list('u', d.allies)}${list('t', d.enemies)}`;
 }
 
+// The same draft as plain text, for a chat.
+export function toText(d, { name, mode, edge, url }) {
+  const line = (label, list) => (list.length ? `${label}: ${list.map(name).join(', ')}` : null);
+  const sign = Math.abs(edge) < 0.05 ? '0.0' : `${edge > 0 ? '+' : '-'}${Math.abs(edge).toFixed(1)}`;
+  return [`${name(d.map)} (${name(mode)}), ${d.side === 'first' ? 'we' : 'they'} picked first`, line('Us', d.allies), line('Them', d.enemies), line('Banned', d.bans), `Draft score: ${sign} for us`, url].filter(Boolean).join('\n');
+}
+
 // Links can be edited or broken, so anything that isn't a possible draft gives null.
 export function fromHash(hash, { maps, brawlers }) {
   const q = new URLSearchParams(hash.replace(/^#/, ''));

@@ -18,7 +18,12 @@
 </head>
 <body>
 <header class="top">
-  <h1>Pick Prophet</h1>
+  <h1><img src="/icon.svg" width="30" height="30" alt=""><span>Pick Prophet</span></h1>
+  <fieldset id="lens" class="lens">
+    <legend>Picks for</legend>
+    <label><input type="radio" name="lens" value="me"><span id="lens-me">My account</span></label>
+    <label><input type="radio" name="lens" value="all"><span>In general</span></label>
+  </fieldset>
   <label class="rank"><span class="rank-text">Your rank</span>
     <select id="rank">
       <option value="">All ranks</option>
@@ -28,8 +33,9 @@
       <option value="masters">Masters or Pro</option>
     </select>
   </label>
+  <button type="button" id="tiers-open" class="quiet">Tier list</button>
   <button type="button" id="history-open" class="quiet" hidden>History</button>
-  <button type="button" id="roster-open" class="quiet">My account</button>
+  <button type="button" id="roster-open" class="quiet">Connect account</button>
 </header>
 <main id="app"><noscript>This page needs JavaScript to work out picks.</noscript></main>
 <dialog id="roster" aria-labelledby="roster-title">
@@ -60,9 +66,21 @@
   <form method="dialog" class="sheet-head"><h2 id="sheet-title"></h2><button class="quiet">Close</button></form>
   <div id="sheet-body"></div>
 </dialog>
+<nav id="dock" class="dock" aria-label="Draft tools" hidden>
+  <button type="button" id="dock-undo" class="quiet">Undo</button>
+  <button type="button" id="dock-find" class="solid">Find a brawler</button>
+  <button type="button" id="dock-tiers" class="quiet">Tier list</button>
+</nav>
 <div id="toast" role="status"></div>
 <footer>
+  <div class="foot-tools">
+    <label for="theme">Colours</label>
+    <select id="theme"><option value="auto">Same as my device</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    <button type="button" id="keys-open" class="quiet">Keyboard shortcuts</button>
+    <button type="button" id="install" class="quiet" hidden>Install as an app</button>
+  </div>
   <p>Images via <a href="https://brawlapi.com">Brawlify</a>. Stats from <a href="https://brawlzone.net/ranked">BrawlZone</a>, taken <span id="built"></span>. Scores are a guide, not a win chance.</p>
+  <p>Tier list averaged from BrawlZone, <a href="https://brawllab.gg/meta">BrawlLab</a>, <a href="https://draftmeta.com/games/brawl-stars/tier-list">DraftMeta</a> and <a href="https://brawltime.ninja/tier-list/ranked">Brawl Time Ninja</a>.</p>
   <p>This material is unofficial and is not endorsed by Supercell. For more information see <a href="https://www.supercell.com/fan-content-policy">Supercell's Fan Content Policy</a>.</p>
 </footer>
 </body>

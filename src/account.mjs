@@ -39,6 +39,10 @@ export function mergeBattles(old, fresh, keep = 500) {
 
 export const playable = (account) => Object.keys(account.brawlers).filter((b) => account.brawlers[b].power >= RANKED_POWER);
 
+// The switch at the top of the page: the same draft with what's personal about you, or without it.
+export const personal = (on, owned, me) => (on ? { owned: owned.size ? owned : null, me: me ?? null } : { owned: null, me: null });
+export const mains = (account, count = 5) => playable(account).sort((a, b) => account.brawlers[b].best - account.brawlers[a].best).slice(0, count);
+
 export function tally(battles) {
   const t = {};
   for (const b of battles) {
@@ -93,6 +97,9 @@ export function matches(battles) {
   }
   return out.map((m) => ({ ...m, result: m.won > m.lost ? 'won' : m.lost > m.won ? 'lost' : null }));
 }
+
+// Matches whose draft you deleted stay deleted, even though they're still in the battle log.
+export const notDeleted = (found, gone) => found.filter((m) => !gone.some((g) => g.map === m.map && Math.abs(g.at - m.at) < 3 * 3600e3 && same(g.allies, m.allies) && same(g.enemies, m.enemies)));
 
 // Fills in drafts you made here and adds the matches you didn't draft here. Results you set by hand are never changed.
 export function applyMatches(history, found, edgeOf) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { stats, traits, mapTraits, mapInfo, pastMaps, rateNew, brawlers } from '../src/data.mjs';
 import { matchup, realMatchup } from '../src/matchups.mjs';
 import { suggest, suggestBans, scorePick, compare, turn, stack, ORDER } from '../src/engine.mjs';
-import { findBrawler, findMap } from '../src/names.mjs';
+import { findBrawler, findMap, findSeveral } from '../src/names.mjs';
 
 const state = (o = {}) => ({ map: 'safe-zone', side: 'first', bans: [], allies: [], enemies: [], rank: null, owned: null, ...o });
 
@@ -58,6 +58,16 @@ test('quick typing finds the right name', () => {
   for (const [q, want] of [['mr p', 'mr-p'], ['8bit', '8-bit'], ['primo', 'el-primo'], ['larry', 'larry-lawrie'], ['tf', 'thunder-frogs'], ['edg', 'edgar'], ['melodei', 'melodie'], ['starr', 'starr-nova'], ['max', 'max'], ['bo', 'bo']]) assert.equal(findBrawler(q).slug, want, q);
   for (const [q, want] of [["belle's", 'belles-rock'], ['safe', 'safe-zone'], ['beetles', 'dueling-beetles'], ['out in', 'out-in-the-open']]) assert.equal(findMap(q).slug, want, q);
   assert.ok(findBrawler('b').options.length > 5);
+});
+test('several names at once, with nicknames, and the rest reported back', () => {
+  const free = brawlers.filter((b) => b !== 'nori');
+  assert.deepEqual(findSeveral('edgar, mrp ,TF,, edgar; zzz, nori', free), { found: ['edgar', 'mr-p', 'thunder-frogs'], unknown: ['zzz', 'nori'] });
+  assert.deepEqual(findSeveral(' , ', free), { found: [], unknown: [] });
+});
+test('a skipped brawler leaves your suggestions and nothing else changes', () => {
+  const s = { map: 'safe-zone', side: 'first', seat: null, bans: [], allies: [], enemies: [], rank: null, owned: null, me: null }, all = suggest(s, 200).ranked, top = all[0].slug;
+  const left = suggest({ ...s, skip: [top] }, 200).ranked;
+  assert.deepEqual(left.map((p) => [p.slug, p.total]), all.slice(1).map((p) => [p.slug, p.total]));
 });
 test('overlapping counters add less each time', () => {
   assert.ok(stack([6, 6, 6]) < 18 * 0.7);

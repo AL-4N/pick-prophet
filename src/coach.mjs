@@ -1,11 +1,13 @@
 // Everything built on top of the scoring: tier lists, pick reviews and the practice bots.
 import { stats, mapInfo } from './data.mjs';
-import { ORDER, strength, rankAll, scorePick, suggestBans, yours, turn, compare, threatsTo, duo } from './engine.mjs';
+import { ORDER, strength, rankAll, scorePick, suggestBans, yours, seats, turn, compare, threatsTo, duo } from './engine.mjs';
+import { RANKED_POWER } from './account.mjs';
 import { matchup, realMatchup } from './matchups.mjs';
 
 // ---------- tier lists ----------
-// The overall list is the average of other sites' Ranked tier lists: S is 5 points, D is 1. My own scores only move a brawler
-// up or down for a mode, map or rank where it does better or worse than usual. They also stand in for anyone the sites don't list.
+// The overall list is the average of other sites' Ranked tier lists (scripts/tierlists.mjs): S is 5 points, D is 1. Each rank has
+// its own. My own scores only move a brawler up or down on a mode or map where it does better or worse than usual, and stand in
+// for anyone the sites don't list.
 export const TIERS = [['S', 4.5], ['A', 3.5], ['B', 2.5], ['C', 1.5], ['D', -Infinity]];
 const PER_POINT = 0.4, EVEN = 3.3; // how score points turn into tier points, fitted on the 109 brawlers in both
 // "where" is one map, a mode, or "all" for every Ranked map. Modes and "all" average their maps.
@@ -13,13 +15,14 @@ export const mapsIn = (where) => (mapInfo(where) ? [where] : Object.keys(stats.m
 const usual = new Map();
 function typical(slug, maps, rank) { return maps.reduce((s, m) => s + strength(slug, m, rank).value, 0) / maps.length; }
 function tierPoints(slug, maps, rank) {
-  if (!usual.has(slug)) usual.set(slug, typical(slug, mapsIn('all'), null));
-  const base = usual.get(slug);
-  return (stats.lists?.points[slug] ?? EVEN + PER_POINT * base) + PER_POINT * (typical(slug, maps, rank) - base);
+  const key = `${slug} ${rank}`;
+  if (!usual.has(key)) usual.set(key, typical(slug, mapsIn('all'), rank));
+  const base = usual.get(key), listed = rank ? stats.lists?.ranks?.[rank] : stats.lists?.points;
+  return (listed?.[slug] ?? EVEN + PER_POINT * base) + PER_POINT * (typical(slug, maps, rank) - base);
 }
 export function tiers(where, rank = null) {
   const maps = mapsIn(where);
-  const list = Object.keys(stats.overall).map((slug) => ({ slug, value: tierPoints(slug, maps, rank) })).sort((a, b) => b.value - a.value || usual.get(b.slug) - usual.get(a.slug));
+  const list = Object.keys(stats.overall).map((slug) => ({ slug, value: tierPoints(slug, maps, rank) })).sort((a, b) => b.value - a.value || usual.get(`${b.slug} ${rank}`) - usual.get(`${a.slug} ${rank}`));
   return TIERS.map(([name, from], i) => ({ name, list: list.filter((x) => x.value >= from && (!i || x.value < TIERS[i - 1][1])) }));
 }
 
@@ -102,9 +105,19 @@ export function guard(state, favs, count = 2) {
     .map((x) => ({ ...x, beats: x.beats.sort((a, b) => a.d - b.d) }));
 }
 
+// The best brawlers on the tier list that you can't bring to Ranked yet.
+export const worthUpgrading = (account, rank = null, count = 5) => tiers('all', rank)
+  .flatMap((t) => t.list.map((x) => ({ slug: x.slug, tier: t.name, power: account.brawlers[x.slug]?.power ?? 0 })))
+  .filter((x) => x.power < RANKED_POWER).slice(0, count);
+
 // ---------- practice bots ----------
 // The draft as the other team sees it. They don't know your account.
-export const flip = (s) => ({ ...s, side: s.side === 'first' ? 'second' : 'first', allies: s.enemies, enemies: s.allies, owned: null, me: null, seat: null });
+export const flip = (s) => ({ ...s, side: s.side === 'first' ? 'second' : 'first', allies: s.enemies, enemies: s.allies, owned: null, me: null, seat: null, skip: null });
+// For when the teams were entered the wrong way round. Your pick stays your team's first, second or third.
+export function swapSides(d) {
+  const side = d.side === 'first' ? 'second' : 'first', place = seats(d.side).indexOf(d.seat);
+  return { ...d, side, allies: d.enemies, enemies: d.allies, seat: place < 0 ? null : seats(side)[place] };
+}
 function draw(list, heat, rand) {
   const w = list.map((x) => Math.exp((x.score - list[0].score) / heat));
   let r = rand() * w.reduce((a, b) => a + b, 0);

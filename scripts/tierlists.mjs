@@ -46,32 +46,73 @@ export function usable(list, slugs) {
   const points = Object.values(list), count = (n) => points.filter((p) => p === n).length;
   return points.length >= 0.85 * slugs.length && count(5) >= 1 && count(5) <= 0.35 * slugs.length && new Set(points).size >= 4;
 }
-export const average = (lists, slugs) => Object.fromEntries(slugs.map((s) => [s, lists.map((l) => l[s]).filter(Boolean)])
-  .filter(([, p]) => p.length >= 2).map(([s, p]) => [s, +(p.reduce((a, b) => a + b, 0) / p.length).toFixed(2)]));
+// Lists with a weight each. Anyone on fewer than two weights' worth of lists is left out.
+export const average = (lists, slugs) => Object.fromEntries(slugs.map((s) => [s, lists.filter(([l]) => l?.[s])])
+  .filter(([, x]) => x.reduce((n, [, w]) => n + w, 0) >= 2)
+  .map(([s, x]) => [s, x.reduce((n, [l, w]) => n + l[s] * w, 0) / x.reduce((n, [, w]) => n + w, 0)]));
+
+// Brawl Time Ninja, through its free public API (https://brawltime.ninja/developers). It asks for a link back, and doesn't allow
+// reading its pages. It counts twice: it is the biggest and longest-running source, and the only one that splits every rank.
+export const NINJA = { name: 'Brawl Time Ninja', url: 'https://brawltime.ninja/tier-list/ranked', weight: 2 };
+const RANK = { diamond: [1, 12], mythic: [13, 15], legendary: [16, 18], masters: [19, 22] }; // the API's rank numbers
+const ENOUGH = 500; // picks
+// How many brawlers the other lists put in each tier on average, from the top: 10% in S, 18% in A, 26% in B, 25% in C.
+const SIZES = [[0, 5.5], [0.10, 4.5], [0.28, 3.5], [0.54, 2.5], [0.79, 1.5], [1, 0.5]];
+export function pointsAt(place) { // 0 is the very best, 1 the worst
+  const i = Math.max(1, SIZES.findIndex(([p]) => p >= place)), [a, hi] = SIZES[i - 1], [b, lo] = SIZES[i];
+  return Math.min(5, Math.max(1, hi - (hi - lo) * (place - a) / (b - a)));
+}
+export function ninjaList(rows, slugs, [from, to] = [1, 22]) {
+  const known = Object.fromEntries(slugs.map((s) => [plain(s), s])), sum = {};
+  for (const r of rows) {
+    const slug = known[plain(String(r.brawler))], n = Number(r.rankedRank);
+    if (!slug || !(n >= from && n <= to) || !(r.picks > 0) || !(r.winRate >= 0 && r.winRate <= 1)) continue;
+    const x = sum[slug] ??= { won: 0, picks: 0 }; x.won += r.winRate * r.picks; x.picks += r.picks;
+  }
+  const order = Object.entries(sum).filter(([, x]) => x.picks >= ENOUGH).sort((a, b) => b[1].won / b[1].picks - a[1].won / a[1].picks);
+  return Object.fromEntries(order.map(([slug], i) => [slug, pointsAt((i + 0.5) / order.length)]));
+}
+// Win rates miss brawlers that rarely get through the bans. The steps are the ones BrawlZone uses for its ban tiers.
+export const banBonus = (ban) => (ban >= 40 ? 1 : ban >= 20 ? 0.5 : 0);
+// Half from everyone in Ranked and half from one rank. Without a rank chosen that's Masters and Pro, because
+// beating weaker teams is not the same as being strong.
+export const blend = (all, rank, bans) => Object.fromEntries(Object.keys(all).map((s) => [s, +Math.min(5, (all[s] + (rank[s] ?? all[s])) / 2 + banBonus(bans[s]?.ban ?? 0)).toFixed(2)]));
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const file = new URL('../data/stats.json', import.meta.url), stats = JSON.parse(await readFile(file, 'utf8')), slugs = Object.keys(stats.overall);
-  const good = [];
-  for (const site of SITES) {
-    try {
-      const copy = site.saved && new URL(`../data/raw/${site.saved}`, import.meta.url);
-      let now = Date.now(), page = copy && await readFile(copy, 'utf8').catch(() => null);
-      if (page) now = (await stat(copy)).mtimeMs;
-      if (!page) {
-        const res = await fetch(site.url, { headers: { 'user-agent': 'personal-draft-helper/0.1' }, signal: AbortSignal.timeout(30e3) });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        page = await res.text();
-      }
-      const list = match(site.read(page), slugs);
-      if (!usable(list, slugs)) throw new Error(`read only ${Object.keys(list).length} brawlers properly`);
-      const since = site.since(page, now);
-      if (!recent(since, Date.now())) throw new Error(since ? `its games go back to ${since}` : "it doesn't say which days it covers");
-      good.push({ site, list, since }); console.log(`${site.name}: ${Object.keys(list).length} brawlers, games since ${since}`);
-    } catch (e) { console.log(`${site.name}: left out, ${e.message}`); }
+  const raw = (name) => new URL(`../data/raw/${name}`, import.meta.url), ask = async (url) => {
+    const res = await fetch(url, { headers: { 'user-agent': 'personal-draft-helper/0.1' }, signal: AbortSignal.timeout(40e3) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res;
+  };
+  const good = [], byRank = Object.fromEntries(Object.keys(RANK).map((r) => [r, []]));
+  const attempt = async (name, work) => { try { const x = await work(); good.push(x); console.log(`${name}: ${Object.keys(x.list).length} brawlers, games since ${x.since}`); } catch (e) { console.log(`${name}: left out, ${e.message}`); } };
+  for (const site of SITES) await attempt(site.name, async () => {
+    const copy = site.saved && raw(site.saved);
+    let now = Date.now(), page = copy && await readFile(copy, 'utf8').catch(() => null);
+    if (page) now = (await stat(copy)).mtimeMs; else page = await (await ask(site.url)).text();
+    const list = match(site.read(page), slugs), since = site.since(page, now);
+    if (!usable(list, slugs)) throw new Error(`read only ${Object.keys(list).length} brawlers properly`);
+    if (!recent(since, Date.now())) throw new Error(since ? `its games go back to ${since}` : "it doesn't say which days it covers");
+    return { name: site.name, url: site.url, list, since, weight: 1 };
+  });
+  for (const r of Object.keys(RANK)) { // BrawlZone also has a list for each rank
+    const list = match(SITES[0].read(await readFile(raw(`tier-list__ranked__rank__${r}.html`), 'utf8').catch(() => '')), slugs);
+    if (good.some((g) => g.name === 'BrawlZone') && usable(list, slugs)) byRank[r].push([list, 1]);
   }
-  if (good.length < 3) console.log('Fewer than three lists, so the last average stays.');
+  await attempt(NINJA.name, async () => {
+    const until = iso(Date.now()), since = iso(Date.now() - 29 * DAY); // one small request a day, well inside what's allowed without a key
+    const { data, truncated } = await (await ask(`https://api.brawltime.ninja/v1/stats/brawlers?groupBy=brawler&groupBy=rankedRank&metric=winRate&metric=picks&type=soloRanked&since=${since}&until=${until}`)).json();
+    if (!Array.isArray(data) || truncated) throw new Error('the answer is incomplete');
+    const list = ninjaList(data, slugs);
+    if (!(Object.keys(list).length >= 0.85 * slugs.length)) throw new Error(`only ${Object.keys(list).length} brawlers`);
+    for (const r of Object.keys(RANK)) { const l = ninjaList(data, slugs, RANK[r]); if (Object.keys(l).length >= 0.7 * slugs.length) byRank[r].push([l, NINJA.weight]); }
+    return { ...NINJA, list, since };
+  });
+  if (good.length < 3 || !good.some((g) => g.weight > 1)) console.log('Not enough lists, so the last average stays.');
   else {
-    stats.lists = { at: new Date().toISOString(), since: good.map((g) => g.since).sort()[0], from: good.map(({ site }) => ({ name: site.name, url: site.url })), points: average(good.map((g) => g.list), slugs) };
+    const all = average(good.map((g) => [g.list, g.weight]), slugs), ranks = Object.fromEntries(Object.keys(RANK).map((r) => [r, blend(all, average(byRank[r], slugs), stats.ranks[r])]));
+    stats.lists = { at: new Date().toISOString(), since: good.map((g) => g.since).sort()[0], from: good.map(({ name, url, weight }) => ({ name, url, weight })), points: blend(all, average(byRank.masters, slugs), stats.overall), ranks };
     await writeFile(file, JSON.stringify(stats));
     console.log(`Averaged ${good.length} tier lists for ${Object.keys(stats.lists.points).length} brawlers`);
   }

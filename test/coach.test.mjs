@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stats, brawlers } from '../src/data.mjs';
 import { ORDER, rankAll, turn, compare, versus } from '../src/engine.mjs';
-import { tiers, mapsIn, bestOf, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard } from '../src/coach.mjs';
+import { tiers, mapsIn, bestOf, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard, swapSides, worthUpgrading } from '../src/coach.mjs';
 import { matchup } from '../src/matchups.mjs';
 
 const state = (o = {}) => ({ map: 'safe-zone', side: 'first', seat: null, bans: [], allies: [], enemies: [], rank: null, owned: null, me: null, ...o });
@@ -90,6 +90,22 @@ test('the overall tier list follows the other sites, and modes and maps move fro
   }
   assert.ok(value('heist', 'melodie') > value('all', 'melodie'));
   assert.ok(Number.isFinite(value('all', 'test-brawler')), 'someone no site lists still gets a place');
+});
+test('swapping the teams keeps every pick in its place and can be undone', () => {
+  for (let n = 0; n <= 6; n++) for (const seat of [null, 0, 3, 4]) {
+    const d = { ...state({ seat, bans: ['edgar'] }) }, pool = ['bo', 'colt', 'nori', 'bea', 'emz', 'ash'];
+    for (let i = 0; i < n; i++) (ORDER[i] === 'F' ? d.allies : d.enemies).push(pool[i]);
+    const s = swapSides(d);
+    assert.deepEqual([s.side, s.allies, s.enemies, s.bans], ['second', d.enemies, d.allies, d.bans]);
+    assert.equal(turn(s).mine, turn(d).done ? turn(s).mine : !turn(d).mine);
+    assert.equal(s.seat, { 0: 1, 3: 2, 4: 5 }[seat] ?? null);
+    assert.deepEqual(swapSides(s), d);
+  }
+});
+test('upgrade ideas are the best brawlers you cannot bring yet, best first', () => {
+  const order = tiers('all').flatMap((t) => t.list.map((x) => x.slug));
+  const account = { brawlers: { [order[0]]: { power: 11 }, [order[1]]: { power: 9 }, [order[3]]: { power: 11 } } };
+  assert.deepEqual(worthUpgrading(account, null, 3).map((x) => [x.slug, x.power]), [[order[1], 9], [order[2], 0], [order[4], 0]]);
 });
 test('the best counter really beats them, and the best target really loses', () => {
   for (const slug of Object.keys(stats.overall)) {

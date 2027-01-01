@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { stats, pastMaps, brawlers } from '../src/data.mjs';
 import { ORDER } from '../src/engine.mjs';
 import { freshness } from '../src/help.mjs';
-import { toHash, fromHash } from '../web/share.mjs';
+import { toHash, fromHash, toText } from '../web/share.mjs';
 import { cleanAccount, cleanBattles } from '../src/account.mjs';
-import { pack, unpack, join } from '../web/backup.mjs';
-import { breakdown, upsert, setResult, record, clean, KEEP } from '../web/history.mjs';
+import { pack, unpack, join, cleanNotes, NOTE } from '../web/backup.mjs';
+import { breakdown, form, upsert, setResult, record, clean, KEEP } from '../web/history.mjs';
 
 const known = { maps: [...Object.keys(stats.maps), ...pastMaps], brawlers };
 
@@ -18,6 +18,10 @@ test('a draft survives being shared at every stage', () => {
     const back = fromHash(toHash(d), known);
     for (const k of Object.keys(d)) assert.deepEqual(back[k], d[k]);
   }
+});
+test('a draft as text has both teams, the bans and who is ahead', () => {
+  const d = { map: 'safe-zone', side: 'second', bans: [], allies: ['bo'], enemies: ['mr-p', 'colt'] };
+  assert.equal(toText(d, { name: (x) => x.toUpperCase(), mode: 'heist', edge: -2.04, url: 'https://x.test/#m' }), 'SAFE-ZONE (HEIST), they picked first\nUs: BO\nThem: MR-P, COLT\nDraft score: -2.0 for us\nhttps://x.test/#m');
 });
 test('broken links are refused', () => {
   for (const bad of ['', '#', '#m=nope&s=first', '#m=safe-zone', '#m=safe-zone&s=toString', '#m=safe-zone&s=first&u=notabrawler', '#m=safe-zone&s=first&b=bo&u=bo',
@@ -42,11 +46,21 @@ test('history keeps one entry per draft and counts results', () => {
 test('a backup comes back the same, and junk files are refused', () => {
   const k = { ...known, ranks: Object.keys(stats.ranks) }, check = { cleanAccount, cleanBattles };
   const e = (id, result, at = 1) => ({ id, at, map: 'safe-zone', side: 'first', allies: ['bo', 'emz', 'nori'], enemies: ['colt', 'ash', 'bea'], edge: 2, result });
-  const d = { rank: k.ranks[0], owned: ['bo', 'bea'], history: [e('a', 'won')], account: null, battles: [], favs: ['bo'], since: 5 };
+  const d = { rank: k.ranks[0], owned: ['bo', 'bea'], history: [e('a', 'won')], account: null, battles: [], view: 'all', favs: ['bo'], notes: { hideout: 'ban Bea' }, since: 5 };
   assert.deepEqual(unpack(pack(d), k, check), d);
   for (const bad of ['', '{', 'null', '[]', '{"app":"other","version":1}', '{"app":"pick-prophet","version":9}']) assert.equal(unpack(bad, k, check), null, bad);
-  assert.deepEqual(unpack(pack({ rank: 'x', owned: 'bo', history: [{ id: 1 }], account: { tag: '<b>' }, battles: [1], since: 'z' }), k, check), { rank: '', owned: [], history: [], account: null, battles: [], favs: null, since: 0 });
+  assert.deepEqual(unpack(pack({ rank: 'x', owned: 'bo', history: [{ id: 1 }], account: { tag: '<b>' }, battles: [1], since: 'z' }), k, check), { rank: '', owned: [], history: [], account: null, battles: [], view: 'me', favs: null, notes: {}, since: 0 });
   assert.deepEqual(join([e('a', null), e('b', 'lost', 3)], [e('a', 'won'), e('b', null, 3), e('c', null, 2)]).map((x) => [x.id, x.result]), [['b', 'lost'], ['c', null], ['a', 'won']]);
+});
+test('notes are kept per map, and anything else is dropped', () => {
+  assert.deepEqual(cleanNotes({ hideout: 'x'.repeat(NOTE + 50), 'safe-zone': '  ', nowhere: 'hi', 'hard-rock-mine': 7 }, known.maps), { hideout: 'x'.repeat(NOTE) });
+  for (const bad of [null, 'text', [1, 2], 5]) assert.deepEqual(cleanNotes(bad, known.maps), {});
+});
+test('today only counts today, and a run stops at the first different result', () => {
+  const now = new Date(2026, 11, 31, 15).getTime(), hour = 3600e3, x = (ago, result) => ({ at: now - ago * hour, result });
+  assert.deepEqual(form([x(30, 'won'), x(1, 'won'), x(3, 'won'), x(0.5, null), x(5, 'lost')], now), { won: 2, lost: 1, run: 2, last: 'won' });
+  assert.deepEqual(form([x(30, 'lost'), x(40, 'lost')], now), { won: 0, lost: 0, run: 2, last: 'lost' });
+  assert.deepEqual(form([], now), { won: 0, lost: 0, run: 0, last: null });
 });
 test('your stats count maps, your own brawler and tough opponents', () => {
   const e = (map, me, result, enemies = ['colt', 'ash', 'bea']) => ({ id: `${map}${me}${Math.random()}`, at: 1, map, side: null, allies: ['bo', 'emz', 'nori'], enemies, edge: 0, me, result });

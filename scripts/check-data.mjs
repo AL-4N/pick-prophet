@@ -33,6 +33,7 @@ export function problems(next, model, last = null) {
   need(Object.values(model.table).every((r) => Object.values(r).every((d) => between(d, -60, 60))), 'an estimated matchup is impossible');
 
   if (next.lists) need(Object.keys(next.lists.points).length >= 80 && Object.values(next.lists.points).every((p) => between(p, 1, 5)) && next.lists.from.length >= 3, 'the averaged tier list is incomplete');
+  if (next.lists?.ranks) need(Object.keys(next.ranks).every((r) => Object.keys(next.lists.ranks[r] ?? {}).length >= 80 && Object.values(next.lists.ranks[r]).every((p) => between(p, 1, 5))), 'the tier list for a rank is incomplete');
   if (next.lists) need((Date.parse(next.lists.at) - Date.parse(next.lists.since)) / 864e5 <= 33, 'the averaged tier list uses old games');
 
   if (next.counters) need((Date.parse(next.built) - Date.parse(next.counters.since)) / 864e5 <= 33, 'the counters use old games, or do not say which days they cover');

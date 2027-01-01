@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { slimBattle } from '../worker/index.mjs';
-import { cleanTag, battleTime, readAccount, readBattles, mergeBattles, playable, comfort, matches, applyMatches, cleanAccount, cleanBattles } from '../src/account.mjs';
+import { cleanTag, battleTime, readAccount, readBattles, mergeBattles, playable, comfort, matches, applyMatches, cleanAccount, cleanBattles, personal, mains, notDeleted } from '../src/account.mjs';
 import { suggest, scorePick, compare, seats, yours } from '../src/engine.mjs';
 import { brawlers, pretty } from '../src/data.mjs';
 
@@ -90,6 +90,14 @@ test('comfort rewards what you play well, without letting a short streak decide'
   assert.ok(streak > 0 && streak < 2, `3 wins moved it ${streak}`);
   assert.deepEqual(comfort({ brawlers: {} }, []), {});
 });
+test('in general leaves your account out, and my account puts it in', () => {
+  const account = acc({ bea: { best: 9000 } }), me = comfort(account, []), owned = new Set(['bea', 'colt', 'bo']);
+  const base = { map: 'safe-zone', side: 'first', seat: null, bans: [], allies: [], enemies: [], rank: null }, top = (on) => suggest({ ...base, ...personal(on, owned, me) }, 99).picks.map((p) => [p.slug, p.total]);
+  assert.deepEqual(top(false), suggest({ ...base, owned: null, me: null }, 99).picks.map((p) => [p.slug, p.total]), 'the same as for someone with no account');
+  assert.deepEqual(top(true).map(([b]) => b).sort(), ['bea', 'bo', 'colt']);
+  assert.deepEqual(personal(true, new Set(), null), { owned: null, me: null });
+  assert.equal(mains(account, 1)[0], 'bea');
+});
 test('your account only counts on your own pick', () => {
   const me = comfort(acc({ bea: { best: 9000 } }), []), owned = new Set(['bea', 'colt', 'bo']);
   const base = { map: 'safe-zone', side: 'first', bans: [], allies: [], enemies: [], rank: null, owned, me };
@@ -127,6 +135,11 @@ test('rounds become matches, and results fill in without touching ones set by ha
   assert.equal(applyMatches([draft('a', 0, null)], found.slice(0, 1), edge).list[0].me, found[0].me);
   assert.equal(mergeBattles([r(2, 'victory')], [r(2, 'victory'), r(5, 'defeat')]).length, 2);
   assert.equal(cleanBattles([r(1, 'victory'), null, { at: 1 }, r(2, 'win')]).length, 1);
+});
+test('a deleted draft does not come back from the battle log', () => {
+  const m = { at: 1e12, map: 'hideout', allies: ['bo', 'emz', 'bea'], enemies: ['colt', 'ash', 'tick'] }, hour = 3600e3;
+  assert.deepEqual(notDeleted([m], [{ ...m, at: m.at - hour, allies: ['bea', 'bo', 'emz'] }]), []);
+  for (const other of [{ map: 'safe-zone' }, { at: m.at - 5 * hour }, { enemies: ['colt', 'ash', 'nita'] }]) assert.deepEqual(notDeleted([m], [{ ...m, ...other }]), [m]);
 });
 test('a real-looking lookup survives the whole trip', async () => {
   upstream(good);

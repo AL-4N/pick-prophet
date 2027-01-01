@@ -43,6 +43,13 @@ test('every brawler can be scored, and tier lists and info pages fill in', () =>
   for (const b of Object.keys(stats.overall)) { assert.ok(Number.isFinite(scorePick(b, state()).total), b); assert.ok(bestMaps(b).length, b); }
   for (const m of ['all', ...Object.values(stats.maps).map((x) => x.mode), ...Object.keys(stats.maps)]) { assert.ok(tiers(m, null).flatMap((t) => t.list).length >= 90, m); if (stats.maps[m]) assert.ok(Array.isArray(bestTrios(m))); }
 });
+test('each rank has its own tier list', () => {
+  for (const rank of Object.keys(stats.ranks)) {
+    const listed = stats.lists.ranks[rank], all = tiers('all', rank).flatMap((t) => t.list);
+    assert.ok(Object.keys(listed).length >= 90, rank);
+    for (const x of all) if (listed[x.slug]) assert.ok(Math.abs(x.value - listed[x.slug]) < 1e-9, `${rank} ${x.slug}`);
+  }
+});
 test('pictures are real, and nearly everything has one', () => {
   for (const [folder, list] of [['brawlers', brawlers], ['maps', Object.keys(stats.maps)]]) {
     const dir = new URL(`../../web/img/${folder}/`, import.meta.url);

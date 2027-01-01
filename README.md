@@ -4,19 +4,23 @@ It sees the right pick before you do.
 
 Enter the map, bans and picks from a Brawl Stars Ranked draft. It shows the best brawler to pick next and why.
 
-![A draft on Safe Zone. Pick Prophet suggests Bibi, with the reasons, who Bibi beats and who beats Bibi](docs/draft.jpg)
+![A draft on Safe Zone. Pick Prophet suggests Bea, with the reasons, who Bea beats and who beats Bea](docs/draft.jpg)
 
-It also shows their best picks on their turn, who each brawler beats and loses to, and who wins most on each map. You can mark drafts won or lost, share a draft as a link, undo with Cmd+Z or Ctrl+Z, and add the site to your phone's home screen.
+It also shows their best picks on their turn, who each brawler beats and loses to, and who wins most on each map. You can mark drafts won or lost, share a draft as a link or as text, undo and redo, swap the teams if you entered them the wrong way round, and add the site to your phone's home screen. On a computer you can do a whole draft from the keyboard: press ? to see how.
 
-**Practice drafts** put you on a random side against bots, so you can train without a match. After any draft, **pick review** replays it and shows how close each of your picks was to the best one at that moment. There's a **tier list**, averaged from three Ranked tier lists that only use games from the last month, for all maps together, each mode and every map. It shows every brawler's best counter, target, team-mate, map and mode, and an info page for every brawler with their best maps, matchups and team-mates.
+It's quick to fill in. Type several names with commas between them, reuse your last bans with one tap, or search for a map. Press **Not this one** to leave a brawler out of the suggestions for that draft. You can write a note for each map, and it shows up whenever you draft there.
+
+**Practice drafts** put you on a random side against bots, so you can train without a match. After any draft, **pick review** replays it and shows how close each of your picks was to the best one at that moment. There's a **tier list**, averaged from four Ranked tier lists that only use games from the last month, for every rank, mode and map. It shows every brawler's best counter, target, team-mate, map and mode, and an info page for every brawler with their best maps, matchups and team-mates.
 
 Every suggestion can explain itself. **Why?** and **Explain the score** break the number down into its parts, for picks, bans and what the other team might do. The round **?** buttons explain the rest. **Compare** puts any two brawlers side by side.
 
-Pick some **favourites** and the site shows how your best one compares on your turn, and which bans protect them. From the third pick on, the board also says who's ahead so far. **Your stats**, under History, shows your wins by map and brawler, and who you struggle against.
+Pick some **favourites** and the site shows how your best one compares on your turn, and which bans protect them. From the third pick on, the board also says who's ahead so far. **History** keeps your drafts, so you can open one again or delete it. **Your stats**, in there, shows your wins by map and brawler, and who you struggle against. Those brawlers also show up as ban ideas.
 
 | Pick review | Tier list | On your phone |
 | --- | --- | --- |
-| <img src="docs/pick-review.jpg" alt="A finished practice draft, with each pick rated against the best one available" width="400"> | <img src="docs/tier-list.jpg" alt="Tier list for Safe Zone, from S down to D" width="400"> | <img src="docs/phone.jpg" alt="The same draft screen on a phone" width="180"> |
+| <img src="docs/pick-review.jpg" alt="A finished draft, with each pick rated against the best one available" width="400"> | <img src="docs/tier-list.jpg" alt="Tier list for Safe Zone, from S down to D" width="400"> | <img src="docs/phone.jpg" alt="The same draft screen on a phone" width="180"> |
+
+The switch at the top chooses who picks are for. **My account** uses your brawlers and how well you play them. **In general** uses everyone, the same for anybody. If the two disagree, it tells you who the other one would pick.
 
 Connect a player tag and it gets personal: it only suggests brawlers you have at Power 11, favours ones you play well, and fills in match results from your battle log. In solo Ranked, tell it which pick is yours and your account counts for that pick only. It can't watch a draft live, because Supercell's API only shows matches after they end.
 
@@ -107,7 +111,12 @@ How much each part counts is a judgment call. It hasn't been tested on full real
 
 ## Credits
 
-The tier list averages the Ranked lists of [BrawlZone](https://brawlzone.net/tier-list/ranked), [BrawlLab](https://brawllab.gg/meta) and [DraftMeta](https://draftmeta.com/games/brawl-stars/tier-list?lvl=all&patch=30d). Only the average is stored here.
+The tier list averages the Ranked lists of [BrawlZone](https://brawlzone.net/tier-list/ranked), [BrawlLab](https://brawllab.gg/meta), [DraftMeta](https://draftmeta.com/games/brawl-stars/tier-list?lvl=all&patch=30d) and [Brawl Time Ninja](https://brawltime.ninja/tier-list/ranked), through its [free API](https://brawltime.ninja/developers). Only the average is stored here.
+
+- Brawl Time Ninja counts twice, because it's the biggest source. The others count once.
+- Half comes from everyone in Ranked, and half from one rank. Without a rank chosen, that's Masters and Pro.
+- Brawlers banned in at least 20% of drafts go up half a tier, and at 40% a whole one.
+- A list is left out if its games are more than a month old or it doesn't say which days it covers.
 
 Stats come from [BrawlZone](https://brawlzone.net), which samples Ranked battles through the official Brawl Stars API. They belong to BrawlZone, so ask them before using this for anything bigger than a personal tool.
 

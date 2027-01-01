@@ -29,5 +29,14 @@ function distance(a, b) {
   return d[a.length][b.length];
 }
 export const findBrawler = (s) => find(s, brawlers, ALIAS);
+// "edgar, nori, chuck" in one go. Names it can't place come back as typed.
+export function findSeveral(text, free) {
+  const found = [], unknown = [];
+  for (const part of text.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean)) {
+    const hit = findBrawler(part).slug;
+    if (!hit || !free.includes(hit)) unknown.push(part); else if (!found.includes(hit)) found.push(hit);
+  }
+  return { found, unknown };
+}
 export const findMap = (s) => find(s, Object.keys(stats.maps));
 export const ask = (r, input) => r.options?.length ? `"${input}" could be ${r.options.slice(0, 6).map(pretty).join(', ')}` : `Don't know "${input}"`;

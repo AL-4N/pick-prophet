@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readPool, readIndex, readCounters, thirdThursday } from '../scripts/pages.mjs';
 import { problems } from '../scripts/check-data.mjs';
-import { SITES, match, usable, average, recent } from '../scripts/tierlists.mjs';
+import { SITES, match, usable, average, recent, pointsAt, ninjaList, banBonus, blend } from '../scripts/tierlists.mjs';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`data/${f}`, import.meta.url), 'utf8'));
 const good = load('stats.json'), model = load('model.json');
@@ -72,7 +72,22 @@ test('reads each tier list, and leaves out a page it can no longer read', () => 
   assert.ok(usable(list, slugs));
   assert.ok(!usable(Object.fromEntries(slugs.slice(0, 40).map((s, i) => [s, 1 + (i % 5)])), slugs));
   assert.ok(!usable(Object.fromEntries(slugs.map((s) => [s, 5])), slugs));
-  assert.deepEqual(average([{ a: 5, b: 1 }, { a: 4 }, { a: 4, c: 3 }], ['a', 'b', 'c']), { a: 4.33 });
+  // The second list counts twice. Nobody gets a place from a single ordinary list.
+  assert.deepEqual(average([[{ a: 5, b: 1 }, 1], [{ a: 2, c: 3 }, 2]], ['a', 'b', 'c']), { a: 3, c: 3 });
+});
+test('win rates become tier points, best first, and only for the ranks asked for', () => {
+  assert.ok(pointsAt(0) === 5 && pointsAt(1) === 1);
+  for (const [place, points] of [[0.1, 4.5], [0.28, 3.5], [0.54, 2.5], [0.79, 1.5]]) assert.ok(Math.abs(pointsAt(place) - points) < 1e-9, `${place}`);
+  for (let p = 0; p < 1; p += 0.01) assert.ok(pointsAt(p) >= pointsAt(p + 0.01), `${p}`);
+  const row = (brawler, rankedRank, winRate, picks) => ({ brawler, rankedRank, winRate, picks });
+  const rows = [row('MR. P', 14, 0.6, 9000), row('MR. P', 20, 0.45, 9000), row('LARRY & LAWRIE', 14, 0.5, 9000), row('LARRY & LAWRIE', 20, 0.58, 9000), row('CHUCK', 14, 0.9, 20), row('NOBODY', 14, 0.9, 9000), row('CHUCK', 14, 7, 9000)];
+  const slugs = ['mr-p', 'larry-lawrie', 'chuck'];
+  assert.deepEqual(Object.keys(ninjaList(rows, slugs, [13, 15])), ['mr-p', 'larry-lawrie'], 'too few picks, unknown names and impossible numbers are left out');
+  assert.deepEqual(Object.keys(ninjaList(rows, slugs, [19, 22])), ['larry-lawrie', 'mr-p']);
+});
+test('half of a tier comes from the rank, and heavily banned brawlers move up', () => {
+  assert.deepEqual([5, 20, 39, 40, 66].map(banBonus), [0, 0.5, 0.5, 1, 1]);
+  assert.deepEqual(blend({ a: 5, b: 3, c: 4.8 }, { a: 4, c: 4.8 }, { a: { ban: 12 }, b: { ban: 21 }, c: { ban: 66 } }), { a: 4.5, b: 3.5, c: 5 });
 });
 test('a tier list only counts if it says which days it covers, and they are recent', () => {
   const now = Date.parse('2026-12-31T20:00:00Z'), since = (name, html, at = now) => SITES.find((s) => s.name === name).since(html, at);

@@ -1,13 +1,14 @@
-import { stats, traits, mapTraits, mapInfo, pastMaps, brawlers, pretty } from './src/data.mjs';
+import { stats, traits, mapInfo, pastMaps, brawlers, pretty } from './src/data.mjs';
 import { suggest, suggestBans, rankAll, scorePick, compare, prepare, turn, versus, seats, yours, ORDER } from './src/engine.mjs';
 import { tiers, bestOf, bestMaps, bestTrios, review, flip, botPick, botBans, project, guard, swapSides, worthUpgrading, TELLING, CLOSE as NEAR } from './src/coach.mjs';
 import { realMatchup } from './src/matchups.mjs';
-import { explainPick, explainLead, explainGap, explainBan, theirReasons } from './src/explain.mjs';
+import { explainPick, explainLead, explainGap, explainBan, explainChoice, theirReasons } from './src/explain.mjs';
 import { helpTexts, freshness } from './src/help.mjs';
 import { pack, unpack, join, cleanNotes, NOTE } from './backup.mjs';
 import { findBrawler, findMap, findSeveral } from './src/names.mjs';
 import { h, button, pts, bar, face, mapPicture, store } from './ui.mjs';
 import { toHash, fromHash, toText } from './share.mjs';
+import { nextJob, readFeed, alreadySent } from './feed.mjs';
 import { upsert, setResult, record, breakdown, form, clean, CLEAR, KEEP } from './history.mjs';
 import { cleanTag, readAccount, readBattles, mergeBattles, playable, personal, mains, comfort, tally, matches, notDeleted, applyMatches, cleanAccount, cleanBattles, RANKED_POWER } from './src/account.mjs';
 
@@ -56,6 +57,10 @@ let sortBest = store.get('sort', 'name') === 'best';
 let wantsMine = false; // chose "My account" before there was one
 let notes = cleanNotes(store.get('notes', {}), known.maps);
 let lastBans = [store.get('last-bans', [])].flat().filter((b) => brawlers.includes(b)).slice(0, MAX_BANS);
+let sharing = store.get('sharing', true) !== false; // finished drafts go to everyone's list, without a name
+let sent = Object.fromEntries(Object.entries(store.get('feed-sent', {})).filter(([k, v]) => typeof v?.what === 'string' && history.some((x) => x.pub === k))); // secret key -> what was sent, and its number in the list
+let drop = [store.get('feed-drop', [])].flat().filter((k) => typeof k === 'string'); // keys still to take down
+let feed = { list: [], at: 0 }; // the newest drafts from everyone
 let gone = [store.get('history-gone', [])].flat().filter((g) => g && Array.isArray(g.allies) && Array.isArray(g.enemies)); // drafts you deleted
 let role = null;
 let practising = false; // choosing a map for a practice draft
@@ -131,7 +136,7 @@ function take(slug) {
   if (fixing) {
     const { team, i } = fixing;
     change((d) => { d[team][i] = slug; });
-    if (turn(draft).done && counts()) saveHistory(upsert(history, entryFor(draft)));
+    if (turn(draft).done && counts()) saveDraft();
     return;
   }
   if (draft.phase === 'bans') { if (draft.bans.length < maxBans()) change((d) => d.bans.push(slug)); return; }
@@ -140,7 +145,7 @@ function take(slug) {
   change((d) => (t.mine ? d.allies : d.enemies).push(slug));
   // Saved here and not while drawing the page, so "Delete all drafts" doesn't bring the current one back.
   // A draft someone shared with you only joins your history if you give it a result.
-  if (turn(draft).done && counts()) { saveHistory(upsert(history, entryFor(draft))); }
+  if (turn(draft).done && counts()) saveDraft();
 }
 // Names typed with commas between them, all in one undo step.
 function takeMany(slugs) {
@@ -152,10 +157,101 @@ function takeMany(slugs) {
       if (!t.done) (t.mine ? d.allies : d.enemies).push(b);
     }
   });
-  if (draft.phase === 'picks' && turn(draft).done && counts()) saveHistory(upsert(history, entryFor(draft)));
+  if (draft.phase === 'picks' && turn(draft).done && counts()) saveDraft();
 }
-const entryFor = (d) => ({ id: d.id, at: history.find((x) => x.id === d.id)?.at ?? Date.now(), map: d.map, side: d.side, allies: d.allies, enemies: d.enemies, edge: +compare(engineState()).edge.toFixed(1), me: d.allies[seats(d.side).indexOf(d.seat)] });
-function saveHistory(list) { history = list; store.set('history', history); $('history-open').hidden = !history.length; }
+const entryFor = (d) => ({ id: d.id, at: history.find((x) => x.id === d.id)?.at ?? Date.now(), map: d.map, side: d.side, allies: d.allies, enemies: d.enemies, bans: d.bans, rank, edge: +compare(engineState()).edge.toFixed(1), me: d.allies[seats(d.side).indexOf(d.seat)] });
+function saveHistory(list) { history = list; store.set('history', history); $('history-open').hidden = !history.length; publish(); }
+// A finished draft goes into your history, and the first time also to everyone's drafts unless you turned that off.
+function saveDraft() {
+  const first = !history.some((x) => x.id === draft.id), pub = first && sharing ? crypto.randomUUID?.() : null;
+  saveHistory(upsert(history, { ...entryFor(draft), ...(pub ? { pub } : {}) }));
+  if (first) render(); // now it can say whether the draft is shared
+  if (pub && !store.get('share-told', false)) { store.set('share-told', true); toast("Added to everyone's drafts, without your name"); }
+}
+
+// ---------- everyone's drafts ----------
+function saveSent() { store.set('feed-sent', sent); store.set('feed-drop', drop); }
+// Sends new and changed drafts and takes down removed ones. If you're offline it tries again the next time something changes or you come back.
+async function publish() {
+  if (publish.busy) return;
+  publish.busy = true;
+  try {
+    for (let job; (job = nextJob({ history, sent, drop })); ) {
+      const res = await fetch('/api/drafts', { method: job.method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(job.body), keepalive: true });
+      if (!res.ok && res.status !== 400) break; // 400: it was refused for good, so don't keep asking
+      const { id = null } = await res.json(), { key } = job.body;
+      if (job.method === 'DELETE') { drop = drop.filter((k) => k !== key); delete sent[key]; } else sent[key] = { what: job.what, id };
+      saveSent(); feed.at = 0;
+    }
+  } catch { /* offline */ }
+  publish.busy = false;
+}
+// Call this before the drafts lose their key or leave your history.
+function takeDown(list) {
+  const keys = list.map((x) => x.pub).filter(Boolean), ids = keys.map((k) => sent[k]?.id);
+  feed.list = feed.list.filter((x) => !ids.includes(x.id));
+  drop = [...new Set([...drop, ...keys])];
+  for (const k of keys) delete sent[k];
+  saveSent();
+}
+const withoutKey = ({ pub, ...x }) => x;
+function setSharing(on) {
+  sharing = on; store.set('sharing', on);
+  if (!on) { takeDown(history); saveHistory(history.map(withoutKey)); }
+  toast(on ? 'Your next finished drafts will show up here' : 'Yours are taken down, and new ones stay on this device');
+}
+function shareOne(x, on) {
+  if (!on) takeDown([x]);
+  saveHistory(history.map((y) => (y.id !== x.id ? y : on ? { ...y, pub: crypto.randomUUID?.() } : withoutKey(y))));
+  render();
+}
+async function loadFeed({ map = '', before = null } = {}) {
+  const res = await fetch(`/api/drafts?${new URLSearchParams({ ...(map ? { map } : {}), ...(before ? { before } : {}) })}`);
+  if (!res.ok) throw new Error('feed');
+  const raw = await res.json();
+  return { list: readFeed(raw, known), more: raw.more === true, last: raw.drafts.at(-1)?.id ?? null };
+}
+function feedRow(x) {
+  const mine = Object.values(sent).some((s) => s.id === x.id);
+  const from = [ago(x.at), x.rank && [...$('rank').options].find((o) => o.value === x.rank)?.text, mine && 'yours'].filter(Boolean).join(', ');
+  return h('li', {}, button([
+    h('strong', {}, pretty(x.map)), x.result ? h('span', { class: `won-by ${x.result === 'won' ? 'us' : 'them'}` }, x.result === 'won' ? 'Blue won' : 'Red won') : null,
+    h('span', { class: 'gist' }, from), teamsRow(x)], () => openTheirs(x), 'feed-card', { title: 'Open this draft' }));
+}
+function openTheirs(x) {
+  $('sheet').close();
+  if (draft.phase !== 'map') past.push(draft);
+  future = [];
+  put({ ...fresh(), phase: 'picks', map: x.map, side: x.side, bans: x.bans, allies: x.allies, enemies: x.enemies, shared: true });
+  scrollTo(0, 0);
+}
+const shareBox = (after) => h('label', { class: 'share-box' }, h('input', { type: 'checkbox', checked: sharing, on: { change: (e) => { setSharing(e.target.checked); after(); } } }), h('span', {}, 'Show mine here, without my name'));
+const FEED_SAYS = { empty: 'No drafts here yet. Finish one and it shows up.', failed: "Couldn't load the drafts.", loading: 'Loading' };
+// The newest few on the map screen. It fills itself in, so a half-typed map name stays put.
+function feedPreview() {
+  const box = h('section', { class: 'home-tiers home-feed' });
+  const draw = (state) => box.replaceChildren(
+    h('div', { class: 'home-tiers-head' }, titled(h('h2', {}, "Everyone's drafts"), 'feed'), feed.list.length ? button('See all', () => feedSheet(), 'quiet') : ''),
+    shareBox(() => draw(state)),
+    feed.list.length ? h('ul', { class: 'feed' }, feed.list.slice(0, 4).map(feedRow)) : h('p', { class: 'note', role: 'status' }, FEED_SAYS[state]),
+    state === 'failed' && !feed.list.length ? button('Try again', load, 'quiet') : '');
+  const load = () => { draw('loading'); loadFeed().then((x) => { feed = { ...x, at: Date.now() }; draw('empty'); }, () => draw('failed')); };
+  if (Date.now() - feed.at > 30e3) load(); else draw('empty');
+  return box;
+}
+function feedSheet(map = '') {
+  const option = (value, text) => h('option', { value, selected: value === map }, text);
+  const pick = h('select', { id: 'feed-map', 'aria-label': 'Map', on: { change: (e) => feedSheet(e.target.value) } }, option('', 'All maps'), MODES.map((mode) => h('optgroup', { label: pretty(mode) }, pool.filter((m) => stats.maps[m].mode === mode).sort().map((m) => option(m, pretty(m))))));
+  const body = h('div', {});
+  let rows = [], last = null, more = false;
+  const draw = (state) => body.replaceChildren(
+    rows.length ? h('ul', { class: 'feed' }, rows.map(feedRow)) : '',
+    !rows.length || state === 'failed' ? h('p', { class: 'note', role: 'status' }, map && state === 'empty' ? `No drafts on ${pretty(map)} yet.` : FEED_SAYS[state]) : '',
+    state === 'failed' ? button('Try again', next, 'quiet') : more ? button('Show older', next, 'quiet') : '');
+  const next = () => { if (!rows.length) draw('loading'); loadFeed({ map, before: last }).then((x) => { rows = [...rows, ...x.list]; last = x.last; more = x.more; draw('empty'); }, () => draw('failed')); };
+  openSheet("Everyone's drafts", h('div', { class: 'tier-tools' }, pick, help('feed', () => feedSheet(map)), shareBox(() => feedSheet(map))), body);
+  next();
+}
 
 function toast(text) {
   const t = $('toast');
@@ -211,15 +307,20 @@ function favSheet(back = null) {
 }
 
 // ---------- comparing ----------
-function compareSheet(a, b, back = null) {
-  const s = engineState(), left = explainPick(a, s), right = explainPick(b, s);
-  const other = h('select', { id: 'compare-with', on: { change: (e) => compareSheet(a, scorePick(e.target.value, s), back) } }, rankAll(s).map((p) => p.slug).concat(b.slug).filter((x, i, l) => x !== a.slug && l.indexOf(x) === i).sort(byName).map((x) => h('option', { value: x, selected: x === b.slug }, pretty(x))));
+// Two brawlers' scores, part by part.
+function versusTable(a, b, state) {
+  const right = Object.fromEntries(explainPick(b, state).map((p) => [p.name, p.value]));
   const row = (name, x, y, cls = '') => h('tr', { class: cls }, h('th', { scope: 'row' }, name), [[x, y], [y, x]].map(([v, w]) => h('td', { class: v - w >= 0.3 ? 'good' : '' }, pts(v))));
+  return h('table', { class: 'versus' }, h('thead', {}, h('tr', {}, h('td', {}), [a, b].map((p) => h('th', { scope: 'col' }, face(p.slug, { size: 56 }), h('span', {}, p.name))))),
+    h('tbody', {}, explainPick(a, state).map((p) => row(p.name, p.value, right[p.name] ?? 0)), row('Total', a.total, b.total, 'sum')));
+}
+function compareSheet(a, b, back = null) {
+  const s = engineState();
+  const other = h('select', { id: 'compare-with', on: { change: (e) => compareSheet(a, scorePick(e.target.value, s), back) } }, rankAll(s).map((p) => p.slug).concat(b.slug).filter((x, i, l) => x !== a.slug && l.indexOf(x) === i).sort(byName).map((x) => h('option', { value: x, selected: x === b.slug }, pretty(x))));
   const pick = (p) => button(`Pick ${p.name}`, () => { $('sheet').close(); take(p.slug); }, p.total >= (p === a ? b : a).total ? 'solid' : 'quiet');
   sheetFrom(back, `${a.name} or ${b.name}?`,
     h('p', { class: 'lead-line' }, explainGap(a, b)),
-    h('table', { class: 'versus' }, h('thead', {}, h('tr', {}, h('td', {}), [a, b].map((p) => h('th', { scope: 'col' }, face(p.slug, { size: 56 }), h('span', {}, p.name))))),
-      h('tbody', {}, left.map((p, i) => row(p.name, p.value, right[i]?.value ?? 0)), row('Total', a.total, b.total, 'sum'))),
+    versusTable(a, b, s),
     h('div', { class: 'acts' }, pick(a), pick(b)),
     h('p', { class: 'swap-with' }, h('label', { for: 'compare-with' }, `Compare ${a.name} with`), other));
 }
@@ -232,7 +333,7 @@ function mapSheet(map, back = null) {
     if (!$('find')?.value) render(); // never wipe a half-typed name
   } } }, notes[map] ?? '');
   sheetFrom(back, pretty(map), h('div', { class: 'mapsheet' }, mapPicture(map),
-    h('div', {}, h('p', {}, `${pretty(info.mode)}${mapTraits[map].tip ? `: ${mapTraits[map].tip}` : ''}`),
+    h('div', {}, h('p', {}, pretty(info.mode)),
       h('label', { for: 'map-note', class: 'note-label' }, 'Your note for this map'), note,
       start.length ? [h('h3', {}, 'Your best brawlers here'), h('ul', { class: 'who-list' }, start.map((p) => h('li', {}, button([face(p.slug), h('span', {}, p.name), h('span', { class: `tile-score ${p.total >= 1 ? 'good' : p.total <= -1 ? 'poor' : ''}` }, pts(p.total))], () => brawlerSheet(p.slug, again), 'tile'))))] : null,
       h('h3', {}, `Highest win rates here (${ENOUGH}+ games)`),
@@ -258,7 +359,7 @@ function bestList(slug) {
 function tierPreview() {
   return h('section', { class: 'home-tiers' },
     h('div', { class: 'home-tiers-head' }, h('h2', {}, 'Tier list'), button('Full tier list', () => tierSheet('all'), 'quiet')),
-    h('p', { class: 'gist' }, `${LISTS.length ? `The average of ${LISTS.length} Ranked tier lists${rank ? ', for your rank' : ', with Masters and Pro counting for half'}` : 'The strongest brawlers in Ranked'}. Tap one for its best counter, map and team-mate.`),
+    h('p', { class: 'gist' }, LISTS.length ? `Average of ${LISTS.length} Ranked tier lists${rank ? ', for your rank' : ''}` : 'Strongest in Ranked'),
     tiers('all', rank || null).slice(0, 2).filter((t) => t.list.length).map((t) => h('div', { class: `tier tier-${t.name}` }, h('h3', {}, t.name), h('ul', {}, t.list.map((x) => tierTile(x, null))))));
 }
 function tierSheet(map = stats.maps[draft.map] ? draft.map : 'all', back = null) {
@@ -318,15 +419,16 @@ function brawlerSheet(slug, back = null) {
     group('Good with', Object.fromEntries(Object.entries(b?.mates ?? {}).filter(([o, x]) => x.d > 0 && stats.overall[o]))));
 }
 let historyShow = 'all', lastGone = null;
-const openable = (x) => x.side && fromHash(toHash({ ...x, bans: [] }), known);
+const openable = (x) => x.side && fromHash(toHash({ ...x, bans: x.bans ?? [] }), known);
 function reopen(x) {
   $('sheet').close();
   if (draft.phase !== 'map') past.push(draft);
   future = [];
   const at = x.me ? x.allies.indexOf(x.me) : -1;
-  put({ ...fresh(), id: x.id, phase: 'picks', map: x.map, side: x.side, allies: [...x.allies], enemies: [...x.enemies], seat: at < 0 ? null : seats(x.side)[at] });
+  put({ ...fresh(), id: x.id, phase: 'picks', map: x.map, side: x.side, bans: [...(x.bans ?? [])], allies: [...x.allies], enemies: [...x.enemies], seat: at < 0 ? null : seats(x.side)[at] });
 }
 function forget(x) {
+  takeDown([x]);
   lastGone = x;
   gone = [...gone, { id: x.id, map: x.map, at: x.at, allies: x.allies, enemies: x.enemies }].slice(-50); store.set('history-gone', gone);
   saveHistory(history.filter((y) => y.id !== x.id)); historySheet(); render();
@@ -348,10 +450,10 @@ function historySheet() {
     r.all.played ? h('div', { class: 'roles', role: 'group', 'aria-label': 'Show drafts' }, [['all', 'All'], ['won', 'Won'], ['lost', 'Lost']].map(([k, label]) => button(label, () => { historyShow = k; historySheet(); }, 'role', { 'aria-pressed': String(historyShow === k) }))) : null,
     h('ul', { class: 'past' }, shown.map((x) => h('li', {},
       h('div', { class: 'past-head' }, h('strong', {}, pretty(x.map)), h('span', { class: 'gist' }, `${new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}${x.auto ? ', result from your battle log' : ''}`), h('span', { class: 'score' }, pts(x.edge))),
-      h('div', { class: 'past-teams' }, h('span', { class: 'pair-of ours' }, x.allies.map((b) => face(b, { size: 36, label: true, lazy: true }))), h('span', {}, 'vs'), h('span', { class: 'pair-of theirs' }, x.enemies.map((b) => face(b, { size: 36, label: true, lazy: true })))),
+      teamsRow(x),
       h('div', { class: 'past-acts' }, resultButtons(x, setting), openable(x) ? button('Open', () => reopen(x), 'quiet') : null, button('Delete', () => forget(x), 'quiet', { 'aria-label': `Delete your draft on ${pretty(x.map)}` }))))),
     h('div', { class: 'acts' }, r.all.played ? button('Your stats', statsSheet, 'quiet') : null,
-    history.length ? button('Delete all drafts', () => { if (confirm('Delete every saved draft and result? This can\'t be undone.')) { store.set('history-since', Date.now()); lastGone = null; saveHistory([]); historySheet(); render(); } }, 'quiet') : null));
+    history.length ? button('Delete all drafts', () => { if (confirm('Delete every saved draft and result? This can\'t be undone.')) { store.set('history-since', Date.now()); lastGone = null; takeDown(history); saveHistory([]); historySheet(); render(); } }, 'quiet') : null));
 }
 function statsSheet() {
   const b = breakdown(history);
@@ -362,6 +464,7 @@ function statsSheet() {
     list('Playing as', b.you, (x) => face(x, { size: 40 }), 'Set which pick is yours in a draft, or connect your account, and this fills in.'),
     list('Tough opponents', b.tough, (x) => face(x, { size: 40 }), "Nobody yet. This needs at least two games against a brawler."));
 }
+const teamsRow = (x) => h('span', { class: 'past-teams' }, h('span', { class: 'pair-of ours' }, x.allies.map((b) => face(b, { size: 36, label: true, lazy: true }))), h('span', {}, 'vs'), h('span', { class: 'pair-of theirs' }, x.enemies.map((b) => face(b, { size: 36, label: true, lazy: true }))));
 const resultButtons = (x, act) => h('div', { class: 'result', role: 'group', 'aria-label': `Result on ${pretty(x.map)}` },
   button('Won', () => act(x.id, 'won'), `quiet ${x.result === 'won' ? 'won' : ''}`, { 'aria-pressed': String(x.result === 'won') }),
   button('Lost', () => act(x.id, 'lost'), `quiet ${x.result === 'lost' ? 'lost' : ''}`, { 'aria-pressed': String(x.result === 'lost') }));
@@ -393,9 +496,10 @@ function mapScreen() {
         ? [button('Random map', () => startPractice(), 'solid'), button('Cancel', () => { practising = false; render(); }, 'quiet')]
         : [find, past.length ? button('Back to last draft', undo, 'quiet') : null, button('Practice draft', () => { practising = true; render(); }, 'quiet'), button('Tier list', () => tierSheet('all'), 'quiet narrow-only')])),
     h('p', { class: 'fresh' }, today.won + today.lost ? h('strong', {}, `Today: ${today.won} won, ${today.lost} lost${today.run >= 3 ? `, ${today.run} ${today.last === 'won' ? 'wins' : 'losses'} in a row` : ''}. `) : null, freshness(stats)),
-    practising ? h('p', { class: 'lead' }, "Draft against bots. You get a random side and pick, and at the end you see how close you were to the best choice.") : null,
+    practising ? h('p', { class: 'lead' }, 'Draft against bots from a random side and pick.') : null,
     recent.length ? h('div', { class: 'recent' }, h('h3', {}, 'Played lately'), recent.map((m) => button([mapPicture(m, 'small'), h('span', {}, pretty(m))], () => choose(m), 'quiet'))) : null,
     none, modes,
+    practising ? null : feedPreview(),
     practising ? null : tierPreview());
 }
 
@@ -425,7 +529,7 @@ function board() {
     h('ol', { class: 'slots' }, ORDER.map((who, i) => (((who === 'F') === (draft.side === 'first')) === mine ? slot(who, i) : null))));
   const swapTeams = () => {
     change((d) => Object.assign(d, swapSides(d)));
-    if (turn(draft).done && counts()) saveHistory(upsert(history, entryFor(draft)));
+    if (turn(draft).done && counts()) saveDraft();
     toast('Teams swapped');
   };
   return h('section', { class: `board ${mood}`, 'aria-label': 'Draft board' },
@@ -434,7 +538,7 @@ function board() {
       button(mapPicture(draft.map), () => mapSheet(draft.map), 'minimap', { 'aria-label': `See ${pretty(draft.map)} and who wins there` }),
       h('div', { class: 'say' },
         h('h2', { 'aria-live': 'polite' }, title),
-        h('p', {}, `${draft.practice ? 'Practice on ' : ''}${pretty(draft.map)}, ${pretty(mapInfo(draft.map).mode)}${!stats.maps[draft.map] ? ": not in Ranked right now, so this goes by the mode's win rates" : mapTraits[draft.map].tip ? `: ${mapTraits[draft.map].tip}` : ''}`),
+        h('p', {}, `${draft.practice ? 'Practice on ' : ''}${pretty(draft.map)}, ${pretty(mapInfo(draft.map).mode)}${stats.maps[draft.map] ? '' : ' (not in Ranked right now)'}`),
         notes[draft.map] ? h('p', { class: 'my-note' }, h('strong', {}, 'Your note: '), notes[draft.map]) : null,
         !banning && n >= TELLING && !t.done && (!draft.practice || draft.hint) ? meter() : null),
       h('div', { class: 'tools' },
@@ -623,10 +727,25 @@ function reviewPanel() {
   const near = judged.filter((x) => x.gap <= NEAR).length;
   const sum = solo.length ? { 'Best pick': 'You found the best pick', Great: 'Your pick was close to the best', Good: 'Your pick was good, with better around', Okay: 'Your pick was okay, with better around', Costly: 'Your pick cost your team a lot' }[solo[0].word]
     : `${near} of your 3 picks ${near === 1 ? 'was' : 'were'} close to the best`;
-  return h('div', { class: 'review' }, titled(h('h3', {}, sum), 'review'), h('ul', {}, list.map((x) => h('li', {}, face(x.slug), h('div', {},
-    h('p', {}, h('strong', {}, x.mine ? `You (${pretty(x.slug)})` : pretty(x.slug)), ' ', h('span', { class: `mark ${x.gap <= NEAR ? 'good' : x.gap > 5 ? 'poor' : ''}` }, x.word)),
-    h('p', { class: 'gist' }, x.place === 1 ? 'Nothing scored higher at that point.' : `${place(x.place)} best at that point. ${pretty(x.best)} scored ${x.gap.toFixed(1)} higher.`))))),
-  h('p', { class: 'gist' }, "This compares you with the site's own scores, so it's a guide, not proof."));
+  const shown = draft.practice ? [...solo, ...list.filter((x) => !x.mine)] : list; // in practice your own pick comes first
+  return h('div', { class: 'review' }, titled(h('h3', {}, sum), 'review'), shown.map((x) => h('details', { open: x.mine && solo.length > 0 },
+    h('summary', {}, face(x.slug, { size: 52 }), h('div', {},
+      h('p', {}, h('strong', {}, x.mine && solo.length ? `You (${pretty(x.slug)})` : pretty(x.slug)), ' ', h('span', { class: `mark ${x.gap <= NEAR ? 'good' : x.gap > 5 ? 'poor' : ''}` }, x.word)),
+      h('p', { class: 'gist' }, x.place === 1 ? `Best of ${x.of} brawlers` : `${place(x.place)} best of ${x.of}, ${x.gap.toFixed(1)} behind ${pretty(x.best)}`)), whyTag()),
+    pickReview(x))));
+}
+// One pick in full: what was good and bad about it, the best picks at that moment, and how it compares with the top one.
+function pickReview(x) {
+  const best = x.top[0], { good, bad } = explainChoice(x.pick, best, draft.map, x.later);
+  const points = (title, list, cls) => (list.length ? h('div', { class: cls }, h('h4', {}, title), h('ul', {}, list.map((t) => h('li', {}, t)))) : null);
+  const row = (p, n) => h('li', { class: p.slug === x.slug ? 'picked' : '' }, h('details', {},
+    h('summary', {}, h('span', { class: 'nth' }, String(n)), face(p.slug, { size: 40 }), h('span', { class: 'who' }, p.name, p.slug === x.slug ? h('small', {}, x.mine ? 'Your pick' : 'Picked') : null), h('span', { class: 'score' }, pts(p.total)), whyTag()),
+    partList(explainPick(p, x.then))));
+  return h('div', { class: 'pick-review' },
+    h('div', { class: 'points' }, points('Good', good, 'pros'), points('Bad', bad, 'cons')),
+    h('h4', {}, 'Best picks at that point'),
+    h('ol', { class: 'best-list' }, x.top.map((p, i) => row(p, i + 1)), x.top.some((p) => p.slug === x.slug) ? null : row(x.pick, x.place)),
+    x.place > 1 ? [h('h4', {}, `${x.pick.name} against ${best.name}`), versusTable(x.pick, best, x.then)] : null);
 }
 
 // Who each of yours should look for and stay away from, from the same numbers as the table below it.
@@ -649,10 +768,11 @@ function finish() {
   return h('section', { class: 'finish' },
     h('div', { class: 'finish-side' },
     titled(h('h2', {}, verdict), 'verdict'),
-    h('p', {}, `Score ${pts(c.edge)}. That's a rough comparison, not a win chance.`),
+    h('p', {}, `Score ${pts(c.edge)}`),
     draft.practice ? null : h('div', { class: 'outcome' }, h('h3', {}, 'How did the match go?'),
       h('div', { class: 'outcome-row' }, resultButtons(saved, mark), account && !saved.result ? button('Check my battles', () => sync({ ask: true }), 'quiet') : null),
-      h('p', { class: 'gist' }, saved.auto ? 'Filled in from your battle log.' : account && !saved.result ? 'Or play the match and come back, and this fills in by itself.' : '')),
+      h('p', { class: 'gist' }, saved.auto ? 'Filled in from your battle log.' : account && !saved.result ? 'Or play the match and come back, and this fills in by itself.' : ''),
+      draft.shared || !history.includes(saved) ? null : h('p', { class: 'shared-note' }, h('span', {}, saved.pub ? "It's in everyone's drafts, without your name." : 'Only you can see this draft.'), button(saved.pub ? 'Take it down' : 'Show it to everyone', () => shareOne(saved, !saved.pub), 'quiet'))),
     reviewPanel()),
     h('div', { class: 'finish-side' },
     gamePlan(),
@@ -664,7 +784,7 @@ function finish() {
         return h('td', { class: d > 1 ? 'good' : d < -1 ? 'poor' : '' }, pts(d));
       }))))))),
     h('div', { class: 'next' }, draft.practice
-      ? [button('Practice again', () => startPractice(), 'solid'), button('Same map again', () => startPractice(draft.map), 'quiet'), button('Real draft', () => newDraft(), 'quiet')]
+      ? [button('Practice again', () => startPractice(), 'solid'), past.length ? button('Redo this pick', undo, 'quiet') : null, button('Same map again', () => startPractice(draft.map), 'quiet'), button('Real draft', () => newDraft(), 'quiet')]
       : [button('New draft', () => newDraft(), 'solid'), button('Same map again', () => newDraft(draft.map), 'quiet'), button('Share draft', share, 'quiet'), button('Copy as text', copyText, 'quiet'), button('Your drafts', historySheet, 'quiet')]));
 }
 
@@ -763,7 +883,7 @@ function disconnect() {
 }
 // Matches only show up after they end, so look when you come back to the page.
 const refreshIfOld = (age) => { if (account && Date.now() - Math.max(account.at, lastTry) > age) sync(); };
-document.addEventListener('visibilitychange', () => { keepAwake(); if (document.visibilityState === 'visible') refreshIfOld(2 * 60e3); });
+document.addEventListener('visibilitychange', () => { keepAwake(); if (document.visibilityState === 'visible') { refreshIfOld(2 * 60e3); publish(); } });
 
 function openShared() {
   if (!location.hash) return;
@@ -885,7 +1005,10 @@ $('backup-load').addEventListener('change', async (e) => {
   for (const [k, v] of Object.entries({ rank, owned: d.owned, account, battles, 'history-since': Math.max(d.since, store.get('history-since', 0)) })) store.set(k, v);
   if (d.favs) { favs = new Set(d.favs); store.set('favs', d.favs); }
   notes = { ...notes, ...d.notes }; store.set('notes', notes);
-  saveHistory(join(history, d.history).slice(0, KEEP));
+  // The other device already sent its shared drafts, so only changes go out from here.
+  const extra = sharing ? d.history : d.history.map(withoutKey);
+  sent = { ...alreadySent(extra), ...sent }; saveSent();
+  saveHistory(join(history, extra).slice(0, KEEP));
   $('rank').value = rank; ownLabel(); accountPanel(); rosterList(); render();
   note.textContent = `Loaded ${d.owned.length} brawler${d.owned.length === 1 ? '' : 's'} and ${d.history.length} draft${d.history.length === 1 ? '' : 's'}.`;
 });
@@ -911,6 +1034,7 @@ roster.addEventListener('close', () => {
 ownLabel();
 render();
 openShared();
+publish();
 // Use the quiet moments while you look for your map: work out matchups and fetch the first faces.
 {
   const todo = [...brawlers], soon = window.requestIdleCallback ?? ((f) => setTimeout(() => f({ timeRemaining: () => 0 }), 40));

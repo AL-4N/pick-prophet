@@ -6,6 +6,7 @@ import { freshness } from '../src/help.mjs';
 import { toHash, fromHash, toText } from '../web/share.mjs';
 import { cleanAccount, cleanBattles } from '../src/account.mjs';
 import { pack, unpack, join, cleanNotes, NOTE } from '../web/backup.mjs';
+import { nextJob, forFeed, readFeed, alreadySent } from '../web/feed.mjs';
 import { breakdown, form, upsert, setResult, record, clean, KEEP } from '../web/history.mjs';
 
 const known = { maps: [...Object.keys(stats.maps), ...pastMaps], brawlers };
@@ -82,4 +83,29 @@ test('the map screen says how fresh everything is', () => {
   assert.match(on('2027-01-16'), /out of date/);
   assert.match(on('2027-01-21'), /new Ranked season started on 21 January/);
   assert.equal(freshness({ built: '2026-12-31' }, Date.parse('2027-01-01')), 'Stats from 31 December.');
+});
+
+test('the browser sends each shared draft once, again when it changes, and takes removed ones down first', () => {
+  const x = { id: 'a', at: 1, map: 'hideout', side: 'first', bans: ['edgar'], allies: ['bo', 'emz', 'bea'], enemies: ['colt', 'ash', 'tick'], edge: 1, me: 'bo', rank: 'mythic', result: null, pub: '00000000-0000-4000-8000-000000000001' };
+  const quiet = { ...x, id: 'b', pub: undefined };
+  const job = nextJob({ history: [quiet, x], sent: {}, drop: [] });
+  assert.deepEqual([job.method, job.body], ['PUT', { key: x.pub, link: '#m=hideout&s=first&b=edgar&u=bo,emz,bea&t=colt,ash,tick', rank: 'mythic', result: null }]);
+  const sent = { [x.pub]: { what: job.what, id: 9 } };
+  assert.equal(nextJob({ history: [quiet, x], sent, drop: [] }), null);
+  assert.equal(nextJob({ history: [x], sent: alreadySent([x, quiet]), drop: [] }), null, 'a loaded backup is not sent twice');
+  assert.equal(nextJob({ history: [{ ...x, result: 'won' }], sent, drop: [] }).body.result, 'won');
+  assert.deepEqual(nextJob({ history: [{ ...x, result: 'won' }], sent, drop: ['k'] }), { method: 'DELETE', body: { key: 'k' } });
+  assert.equal(nextJob({ history: [{ ...x, side: null }], sent: {}, drop: [] }), null, 'battle log matches are never sent');
+  const row = { id: 9, at: 5, link: forFeed(x).link, rank: 'mythic', result: 'won' };
+  const all = { ...known, ranks: ['mythic'] };
+  assert.deepEqual(readFeed({ drafts: [row, { ...row, link: '#m=nowhere' }, { ...row, id: 'x' }, null, { ...row, rank: 'god', result: 'maybe' }] }, all).map((d) => [d.map, d.allies.length, d.rank, d.result]), [['hideout', 3, 'mythic', 'won'], ['hideout', 3, '', null]]);
+  for (const bad of [null, {}, { drafts: 5 }]) assert.deepEqual(readFeed(bad, all), []);
+});
+test('a shared draft keeps its key when it is saved again or cleaned, and a broken key is dropped', () => {
+  const x = { id: 'a', at: 1, map: 'hideout', side: 'first', bans: ['edgar'], allies: ['bo', 'emz', 'bea'], enemies: ['colt', 'ash', 'tick'], edge: 1, rank: '', result: 'won', pub: '00000000-0000-4000-8000-000000000001' };
+  const { pub, result, ...again } = x;
+  assert.deepEqual([upsert([x], again)[0].pub, upsert([x], again)[0].result], [pub, 'won']);
+  assert.deepEqual(clean([x], known), [x]);
+  const [bad] = clean([{ ...x, pub: 'nope', bans: ['zzz'], rank: 4 }], known);
+  assert.ok(!('pub' in bad) && !('bans' in bad) && !('rank' in bad));
 });

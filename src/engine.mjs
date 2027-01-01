@@ -127,6 +127,7 @@ function trioBonus(slug, allies, map, taken) {
 }
 
 // ---------- 4. Does the team still make sense? ----------
+export const need = (text) => text.replace(/^answer/, 'an answer'); // "gives your team an answer to their tanks"
 export function holes(team, enemies, map) {
   const T = team.map((s) => traits[s]), M = mapTraits[map], mode = mapInfo(map).mode;
   const left = 3 - team.length, max = (k) => Math.max(0, ...T.map((t) => t[k]));
@@ -297,7 +298,7 @@ function explain(p, state) {
   }
   if (p.trio.trio) add(p.trio.value + 0.3, `One of this map's best trios: ${p.trio.trio.team.map(pretty).join(', ')} (${p.trio.trio.games} games)`);
   for (const a of p.pals) if (a.d >= 0.6) add(a.d, `Pairs well with ${pretty(a.ally)} (${pts(a.d)})`);
-  for (const h of p.fixed) add(h.cost + 0.1, `Gives your team ${h.text}`);
+  for (const h of p.fixed) add(h.cost + 0.1, `Gives your team ${need(h.text)}`);
   for (const h of p.added) if (h.cost >= 0.6) add(h.cost + 0.2, h.id === 'lobs' || h.id === 'heals' || h.id === 'melee' || h.id === 'walls' ? `Warning: ${h.text}` : `Warning: your team would have no ${h.text}`);
   if (p.danger.threats.length) {
     const t = p.danger.threats.slice(0, 2).map((x) => pretty(x.slug)).join(' or ');

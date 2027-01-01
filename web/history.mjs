@@ -4,7 +4,7 @@ export const CLEAR = 3; // a smaller gap than this counts as "about even"
 
 export function upsert(list, entry) {
   const old = list.find((x) => x.id === entry.id);
-  return [{ result: old?.result ?? null, auto: old?.auto ?? false, ...entry }, ...list.filter((x) => x.id !== entry.id)].sort((a, b) => b.at - a.at).slice(0, KEEP);
+  return [{ result: old?.result ?? null, auto: old?.auto ?? false, ...(old?.pub ? { pub: old.pub } : {}), ...entry }, ...list.filter((x) => x.id !== entry.id)].sort((a, b) => b.at - a.at).slice(0, KEEP);
 }
 export const setResult = (list, id, result) => list.map((x) => (x.id === id ? { ...x, result: x.result === result ? null : result, auto: false } : x));
 
@@ -40,5 +40,9 @@ export function breakdown(list) {
 export function clean(list, { maps, brawlers }) {
   const team = (t) => Array.isArray(t) && t.length === 3 && t.every((b) => brawlers.includes(b));
   return (Array.isArray(list) ? list : []).filter((x) => x && typeof x.id === 'string' && maps.includes(x.map) && team(x.allies) && team(x.enemies) && Number.isFinite(x.at) && Number.isFinite(x.edge) && [null, 'won', 'lost'].includes(x.result))
-    .map((x) => (x.me === undefined || x.allies.includes(x.me) ? x : { ...x, me: undefined }));
+    .map((x) => (x.me === undefined || x.allies.includes(x.me) ? x : { ...x, me: undefined }))
+    .map((x) => { // parts that older drafts don't have
+      const { bans, rank, pub, ...rest } = x;
+      return { ...rest, ...(Array.isArray(bans) && bans.length <= 6 && bans.every((b) => brawlers.includes(b)) ? { bans } : {}), ...(typeof rank === 'string' ? { rank } : {}), ...(typeof pub === 'string' && /^[0-9a-f-]{36}$/.test(pub) ? { pub } : {}) };
+    });
 }

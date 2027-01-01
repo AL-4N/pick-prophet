@@ -18,13 +18,17 @@ Pick some **favourites** and the site shows how your best one compares on your t
 
 | Pick review | Tier list | On your phone |
 | --- | --- | --- |
-| <img src="docs/pick-review.jpg" alt="A finished draft, with each pick rated against the best one available" width="400"> | <img src="docs/tier-list.jpg" alt="Tier list for Safe Zone, from S down to D" width="400"> | <img src="docs/phone.jpg" alt="The same draft screen on a phone" width="180"> |
+| <img src="docs/pick-review.jpg" alt="After a practice draft: what was good and bad about your pick, and the best picks you had" width="400"> | <img src="docs/tier-list.jpg" alt="Tier list for Safe Zone, from S down to D" width="400"> | <img src="docs/phone.jpg" alt="The same draft screen on a phone" width="180"> |
 
 The switch at the top chooses who picks are for. **My account** uses your brawlers and how well you play them. **In general** uses everyone, the same for anybody. If the two disagree, it tells you who the other one would pick.
 
 Connect a player tag and it gets personal: it only suggests brawlers you have at Power 11, favours ones you play well, and fills in match results from your battle log. In solo Ranked, tell it which pick is yours and your account counts for that pick only. It can't watch a draft live, because Supercell's API only shows matches after they end.
 
-There are no passwords and nothing to install. Your draft, history, player tag and brawler list stay in your own browser. A shared link holds only the map, bans and picks. To move to another phone or computer, save a backup file under My account and load it there.
+**Practice draft** puts you against bots with a random pick. Afterwards it lists the best picks you had, what was good and bad about yours, and how the two compare. Finished real drafts get the same review.
+
+**Everyone's drafts**, on the map screen, shows the latest finished drafts from everybody who uses the site. Each one has the map, bans, picks, rank and result, and never a name or player tag. Untick **Show mine here** to take yours down and keep new ones to yourself. Practice drafts are never shared.
+
+There are no passwords and nothing to install. Your player tag, account, notes and brawler list stay in your own browser. A shared link holds only the map, bans and picks. To move to another phone or computer, save a backup file under My account and load it there.
 
 ## Put it online with Cloudflare
 
@@ -100,7 +104,8 @@ How much each part counts is a judgment call. It hasn't been tested on full real
 - `src/explain.mjs` and `src/help.mjs`: the texts behind the explain buttons
 - `src/coach.mjs`: tier lists, pick reviews, who's ahead, bans for your favourites and the practice bots
 - `src/account.mjs`: turning a player lookup into personal picks and match results
-- `worker/index.mjs`: the only server code, which looks up a player and keeps the API key private
+- `worker/index.mjs`: the server code that looks up a player and keeps the API key private
+- `worker/drafts.mjs`: the small database behind everyone's drafts. Cloudflare creates it on the first deploy, on the free plan. It keeps the newest 2,000
 - `web/`: the website
 - `web/img/`: brawler and map pictures
 - `docs/`: the screenshots on this page

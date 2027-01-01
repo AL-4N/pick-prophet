@@ -64,11 +64,13 @@ export function review(state) {
       const then = { ...state, allies: [...allies], enemies: [...enemies] }, mine = yours(then, at);
       // If none of your own brawlers were left, compare with everyone.
       const own = rankAll(then, mine), ranked = own.length ? own : rankAll({ ...then, owned: null }, mine);
-      const total = (ranked.find((p) => p.slug === slug) ?? scorePick(slug, then, { mine })).total;
+      const pick = ranked.find((p) => p.slug === slug) ?? scorePick(slug, then, { mine }), { total } = pick;
       const better = ranked.filter((p) => p.slug !== slug && p.total > total + 1e-9);
       const gap = better.length ? better[0].total - total : 0;
-      out.push({ at, slug, mine: state.seat === at, place: better.length + 1, best: better[0]?.slug ?? slug, gap, word: !better.length ? 'Best pick' : gap <= CLOSE ? 'Great' : gap <= 3 ? 'Good' : gap <= 5 ? 'Okay' : 'Costly' });
+      out.push({ at, slug, mine: state.seat === at, place: better.length + 1, best: better[0]?.slug ?? slug, gap, word: !better.length ? 'Best pick' : gap <= CLOSE ? 'Great' : gap <= 3 ? 'Good' : gap <= 5 ? 'Okay' : 'Costly',
+        pick, then, top: ranked.slice(0, 5), of: ranked.length + (ranked.includes(pick) ? 0 : 1), later: [] });
     }
+    else for (const x of out) x.later.push(slug); // what they answered with
     (ours ? allies : enemies).push(slug);
   });
   return out;

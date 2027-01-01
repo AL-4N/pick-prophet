@@ -261,8 +261,13 @@ dialog h2 { font-weight: 900; }
 #sheet section h3 { font-size: 1rem; margin: 1.3rem 0 .4rem; }
 .in-draft { margin-top: 1rem; padding: .1rem 1rem 1rem; border: 2px solid var(--us); border-radius: 8px; } .in-draft > .score { font-size: 1.5rem; } .in-draft .solid { margin-top: .8rem; }
 .best-maps { display: grid; grid-template-columns: repeat(4, minmax(0, 7rem)); gap: .6rem; }
-.review { margin-top: 1.5rem; } .review h3 { font-size: 1.25rem; }
-.review li { display: flex; align-items: center; gap: .7rem; margin: .6rem 0; }
+.review { margin-top: 1.5rem; } .review h3 { font-size: 1.25rem; } .review h4 { margin: 1.2rem 0 .4rem; font-size: 1rem; }
+.review details > summary { display: grid; grid-template-columns: auto 1fr auto; gap: .75rem; align-items: center; padding: .5rem 0; cursor: pointer; list-style: none; } .review summary::-webkit-details-marker { display: none; }
+.review > details { border-top: 1px solid var(--line); } .review .titled { margin-bottom: .6rem; } .review details[open] > summary > .why-tag { background: var(--us); color: #fff; box-shadow: none; } .review details[open] .gist { visibility: visible; }
+.pick-review { padding: 0 0 1.2rem; } .points { display: grid; gap: .2rem; } .points h4 { margin: .5rem 0 .3rem; } .pros h4 { color: var(--good); } .cons h4 { color: var(--bad); }
+.points ul { display: grid; gap: .3rem; margin: 0; padding-left: 1.1rem; list-style: disc; } .points li { padding: 0; }
+.best-list li { border-top: 1px solid var(--line); } .best-list details > summary { grid-template-columns: 1.6rem auto 1fr auto auto; padding: .35rem 0; } .best-list .nth { color: var(--soft); text-align: right; font-variant-numeric: tabular-nums; }
+.best-list .who { font-weight: 700; } .best-list small { display: block; color: var(--soft); font-weight: 400; } .best-list .picked { background: var(--panel); border-radius: 8px; } .best-list .picked summary { padding-inline: 0 .4rem; } .best-list .explain { padding-left: 2.3rem; }
 .mark { font-weight: 700; } .mark.good { color: var(--good); } .mark.poor { color: var(--bad); }
 .backup { margin-top: 1rem; } .backup .account-actions { margin-top: .6rem; }
 .file { display: grid; place-items: center; min-height: 44px; padding: 0 .9rem; border-radius: 6px; font-weight: 500; cursor: pointer; } .file input { position: absolute; width: 1px; height: 1px; opacity: 0; } .file:focus-within { outline: 3px solid var(--gold); outline-offset: 2px; }
@@ -395,3 +400,14 @@ textarea { font: inherit; color: inherit; width: 100%; padding: .6rem .8rem; bor
   .others .line { grid-template-columns: 52px 1fr; padding-right: 4.9rem; } .line .face { grid-row: 1 / 3; }
   .past-acts { justify-content: flex-start; }
 }
+
+/* Everyone's drafts */
+.home-feed .home-tiers-head { flex-wrap: nowrap; } .home-feed h2 { white-space: nowrap; }
+.share-box { display: flex; align-items: center; gap: .55rem; min-height: 44px; cursor: pointer; } .share-box input { width: 1.25rem; height: 1.25rem; accent-color: var(--us); }
+.feed { display: grid; gap: .6rem; } .feed + button { margin-top: 1rem; } .home-feed .feed { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: .5rem; }
+.feed-card { display: grid; grid-template-columns: 1fr auto; gap: .1rem .8rem; align-items: center; width: 100%; padding: .75rem .9rem; border-radius: 10px; background: var(--panel); text-align: left; }
+#sheet .feed-card { background: var(--page); } .feed-card:hover { outline: 3px solid var(--us); } .feed-card .gist { grid-column: 1 / -1; font-weight: 400; } .feed-card .past-teams { grid-column: 1 / -1; margin-top: .5rem; font-weight: 400; }
+.won-by { padding: .1rem .55rem; border-radius: 5px; color: #fff; font-size: .85rem; font-weight: 700; } .won-by.us { background: var(--us); } .won-by.them { background: var(--them); }
+.shared-note { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; margin-top: .9rem; }
+@media (max-width: 52rem) { .home-feed .feed { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 36rem) { .home-feed h2 { font-size: 1.35rem; } .feed-card { padding-inline: .75rem; } .feed-card .past-teams { gap: .35rem; } .feed-card .face { width: 32px; height: 32px; } }

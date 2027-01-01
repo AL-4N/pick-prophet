@@ -1,6 +1,10 @@
-// The only server code: looks up a player for the page. The API key stays here and never reaches the browser.
+// The server code. This file looks up a player for the page, and drafts.mjs keeps everyone's shared drafts.
+// The API key stays here and never reaches the browser.
 // Supercell keys only work from fixed addresses, which Cloudflare Workers don't have, so requests go through
 // RoyaleAPI's free proxy for developers (45.79.218.79). To use another route, set BRAWL_API_BASE.
+import { drafts } from './drafts.mjs';
+export { Drafts } from './drafts.mjs';
+
 const PROXY = 'https://bsproxy.royaleapi.dev/v1';
 const TAG = /^[0289PYLQGRJCUV]{3,14}$/;
 const KEEP_MS = 45_000;
@@ -26,11 +30,13 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (!pathname.startsWith('/api/')) return missing(request, env);
+    // Stops other websites from using these through their visitors' browsers.
+    const sameSite = (request.headers.get('sec-fetch-site') ?? 'same-origin') === 'same-origin';
+    if (pathname === '/api/drafts') return sameSite ? drafts(request, env, { reply, fail }) : fail(403, 'other-site');
     const m = pathname.match(/^\/api\/player\/([^/]+)$/);
     if (!m) return fail(404, 'not-found');
     if (request.method !== 'GET') return fail(405, 'method');
-    // Stops other websites from using this key through their visitors' browsers.
-    if ((request.headers.get('sec-fetch-site') ?? 'same-origin') !== 'same-origin') return fail(403, 'other-site');
+    if (!sameSite) return fail(403, 'other-site');
     const tag = m[1].toUpperCase();
     if (!TAG.test(tag)) return fail(400, 'bad-tag');
     const key = (env.BRAWL_API_KEY ?? '').trim();

@@ -1,5 +1,6 @@
 // The "Why?" texts. They only reword numbers the scoring already produced, so they can't disagree with it.
 import { stats, pretty, mapInfo } from './data.mjs';
+import { versus, need } from './engine.mjs';
 
 const pts = (x) => { const r = Math.abs(x) < 0.05 ? 0 : x; return `${r < 0 ? '−' : '+'}${Math.abs(r).toFixed(1)}`; };
 const num = (n) => n.toLocaleString('en-US');
@@ -31,8 +32,8 @@ export function explainPick(p, state) {
   parts.push({ name: 'Team-mates', value: p.parts.synergy + p.parts.team, lines: [
     ...pals.map((a) => `With ${pretty(a.ally)}: ${pts(a.d)}.`),
     p.trio.trio ? `Part of one of this map's best trios: ${p.trio.trio.team.map(pretty).join(', ')}.` : null,
-    ...p.fixed.map((f) => `Gives your team ${f.text}.`),
-    ...p.added.map((f) => (['lobs', 'heals', 'melee', 'walls'].includes(f.id) ? `Downside: ${f.text}.` : `Your team would still need ${f.text}.`)),
+    ...p.fixed.map((f) => `Gives your team ${need(f.text)}.`),
+    ...p.added.map((f) => (['lobs', 'heals', 'melee', 'walls'].includes(f.id) ? `Downside: ${f.text}.` : `Your team would still need ${need(f.text)}.`)),
   ].filter(Boolean) });
   if (!parts[2].lines.length) parts[2].lines.push(p.pals.length ? 'No strong link with your team, good or bad.' : 'Nobody on your team yet.');
   parts.push({ name: 'Risk', value: p.parts.risk, lines: p.danger.threats.length
@@ -56,6 +57,37 @@ export function explainLead(best, next) {
 export function explainGap(a, b) {
   const [hi, lo] = a.total >= b.total ? [a, b] : [b, a];
   return hi.total - lo.total < 0.3 ? "They're basically tied, so take whichever you play better." : `${hi.name} is ${explainLead(hi, lo)}`;
+}
+
+// What was good and bad about a pick, next to the best one you could have made. "later" is who they picked after it.
+export function explainChoice(p, best, map, later = []) {
+  const good = [], bad = [], where = pretty(map), than = best && best.slug !== p.slug ? best : null;
+  const parts = (x) => ({ map: x.parts.strength, counters: x.parts.counter, team: x.parts.synergy + x.parts.team, risk: x.parts.risk });
+  const a = parts(p), b = than ? parts(than) : a, behind = (k) => b[k] - a[k] >= 1;
+  const onMap = (x) => `${pts(x.parts.strength)}${x.str.top ? `, wins ${x.str.top.wr.toFixed(1)}%` : ''}`;
+  const both = (list) => list.map((v) => `${pretty(v.enemy ?? v.ally)} (${pts(v.d)})`).join(' and ');
+  const say = (list, lines) => list.push(...lines.filter(Boolean));
+
+  say(a.map > 0 ? good : bad, [Math.abs(a.map) >= 1 && `${a.map > 0 ? 'Strong' : 'Weak'} on ${where} (${onMap(p)}).`]);
+  const beats = p.vs.filter((v) => v.d >= 0.5), loses = p.vs.filter((v) => v.d <= -0.5);
+  say(good, [beats.length && `Beats ${both(beats)}.`]);
+  say(bad, [loses.length && `Loses to ${both(loses)}.`]);
+  const fits = p.pals.filter((v) => v.d >= 0.3), clashes = p.pals.filter((v) => v.d <= -0.3);
+  say(good, [fits.length && `Works well with ${both(fits)}.`, p.trio.trio && `Part of one of this map's best trios: ${p.trio.trio.team.map(pretty).join(', ')}.`, ...p.fixed.map((f) => `Gave your team ${need(f.text)}.`)]);
+  say(bad, [clashes.length && `Doesn't work well with ${both(clashes)}.`, ...p.added.filter((f) => f.cost >= 0.6).map((f) => (['lobs', 'heals', 'melee', 'walls'].includes(f.id) ? `${plain(f.text)}.` : `Your team still needed ${need(f.text)}.`))]);
+  const answers = later.map((e) => ({ enemy: e, d: versus(p.slug, e, map).d })).filter((v) => v.d <= -1);
+  if (answers.length) bad.push(`They answered with ${both(answers)}, which beats it.`);
+  else if (a.risk <= -1) bad.push(`Easy to counter with ${names(p.danger.threats.map((t) => t.slug))}.`);
+  else if (!p.danger.threats.length) good.push('They had no picks left to counter it.');
+  else if (a.risk > -0.6) good.push('Hard for them to counter.');
+  for (const n of p.me?.notes ?? []) (/^(Warning|Not )/.test(n.text) ? bad : good).push(`${plain(n.text)}.`);
+
+  if (than) {
+    const more = than.vs.filter((v) => v.d >= 0.5 && v.d - (p.vs.find((w) => w.enemy === v.enemy)?.d ?? 0) >= 0.5);
+    const edge = [behind('map') && `is stronger on ${where} (${onMap(than)})`, behind('counters') && (more.length ? `beats ${both(more)}` : 'has better matchups'), behind('team') && 'fits your team better', behind('risk') && 'is harder to counter'].filter(Boolean);
+    bad.push(edge.length ? `${than.name} ${edge.length > 1 ? `${edge.slice(0, -1).join(', ')} and ${edge.at(-1)}` : edge[0]}.` : `${than.name} is a little better overall.`);
+  }
+  return { good, bad };
 }
 
 export function explainBan(b, state) {

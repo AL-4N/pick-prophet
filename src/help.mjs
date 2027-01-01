@@ -31,8 +31,13 @@ export const helpTexts = ({ CLEAR }) => ({
     'This adds up both teams: how strong each brawler is here, how well the teams fit together, and all nine matchups.',
     `Within ${CLEAR} points is about even. A plus means yours looks better.`,
     "It isn't a win chance. A better draft helps, but playing well matters more."]],
+  feed: ["Everyone's drafts", [
+    'When someone finishes a draft here, its map, bans, picks, rank and result join this list. Names, player tags and accounts never do.',
+    "Practice drafts stay out of it. So do drafts you opened from a link or from this list.",
+    "Blue is the team of whoever entered the draft. Anyone can enter anything, so don't treat this as proof of what wins.",
+    'Untick the box to take yours down and keep new ones on your own device. You can also take down a single draft after you finish it.']],
   review: ['How picks are rated', [
-    'Each pick is compared with the best one available at that moment, using only what you knew then.',
+    'Each pick is compared with the best one available at that moment, using only what you knew then. The exception is "They answered with", which looks at what they picked afterwards.',
     `Best pick: nothing scored higher. Great: within ${CLOSE} points. Good: within 3. Okay: within 5. Costly: more than 5 behind.`,
     'If you set which pick is yours, yours is compared with your own brawlers only.']],
   duels: ['Reading the table', [

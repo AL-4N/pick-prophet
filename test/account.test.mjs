@@ -1,6 +1,8 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { slimBattle } from '../worker/index.mjs';
+import { DatabaseSync } from 'node:sqlite';
+import worker, { slimBattle, Drafts } from '../worker/index.mjs';
+import { KEEP, PAGE } from '../worker/drafts.mjs';
 import { cleanTag, battleTime, readAccount, readBattles, mergeBattles, playable, comfort, matches, applyMatches, cleanAccount, cleanBattles, personal, mains, notDeleted } from '../src/account.mjs';
 import { suggest, scorePick, compare, seats, yours } from '../src/engine.mjs';
 import { brawlers, pretty } from '../src/data.mjs';
@@ -155,4 +157,51 @@ test('a missing file shows the 404 page and is never kept by the browser', async
   const ASSETS = { fetch: async (u) => { asked = new URL(u).pathname; return new Response('page', { headers: { 'cache-control': 'public, max-age=31536000, immutable', 'x-frame-options': 'DENY' } }); } };
   const res = await worker.fetch(new Request('https://site.test/v/abc/app.mjs'), env({ ASSETS }));
   assert.deepEqual([asked, res.status, res.headers.get('cache-control'), res.headers.get('x-frame-options'), await res.text()], ['/404', 404, 'no-store', 'DENY', 'page']);
+});
+
+// ---------- everyone's drafts ----------
+const shared = () => {
+  const db = new DatabaseSync(':memory:');
+  const box = new Drafts({ storage: { sql: { exec: (q, ...p) => { const rows = db.prepare(q).all(...p); return { toArray: () => rows }; } } } });
+  return env({ DRAFTS: { idFromName: (n) => n, get: () => ({ fetch: (url, init) => box.fetch(new Request(url, init)) }) } });
+};
+const key = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const LINK = '#m=safe-zone&s=first&b=edgar&u=bea,colt,bo&t=nori,emz,ash';
+const send = (e, body, method = 'PUT') => ask('/api/drafts', e, { method, body: typeof body === 'string' ? body : JSON.stringify(body) });
+const list = async (e, q = '') => (await ask(`/api/drafts${q}`, e)).json();
+
+test('a shared draft shows up, can get a result, and only its own key takes it down', async () => {
+  const e = shared();
+  assert.deepEqual(await list(e), { drafts: [], more: false });
+  const { id } = await (await send(e, { key: key(1), link: LINK, rank: 'masters', result: null, name: 'Tester', tag: TAG })).json();
+  await send(e, { key: key(2), link: LINK.replace('safe-zone', 'hideout'), rank: 'nope' });
+  assert.equal((await (await send(e, { key: key(1), link: LINK, rank: 'masters', result: 'won' })).json()).id, id, 'same key, same place in the list');
+  const { drafts } = await list(e);
+  assert.deepEqual(drafts.map((x) => [x.link.slice(0, 11), x.rank, x.result]), [['#m=hideout&', '', null], ['#m=safe-zon', 'masters', 'won']]);
+  assert.deepEqual(Object.keys(drafts[0]).sort(), ['at', 'id', 'link', 'rank', 'result'], 'the key and anything extra stay private');
+  assert.equal((await list(e, '?map=hideout')).drafts.length, 1);
+  await send(e, { key: key(3) }, 'DELETE');
+  assert.equal((await list(e)).drafts.length, 2);
+  await send(e, { key: key(1) }, 'DELETE');
+  assert.deepEqual((await list(e)).drafts.map((x) => x.link.slice(0, 10)), ['#m=hideout']);
+});
+test('only real finished drafts get in', async () => {
+  const e = shared();
+  for (const bad of ['', 'x'.repeat(2000), 'null', '[]', '{"key":5}', { key: 'short', link: LINK }, { key: key(1) }, { key: key(1), link: 7 },
+    ...['#m=nowhere', LINK.replace('ash', 'colt'), LINK.replace(',ash', ''), LINK.replace('ash', 'rude-word'), `${LINK}<script>`].map((link) => ({ key: key(1), link }))]) assert.equal((await send(e, bad)).status, 400, JSON.stringify(bad).slice(0, 80));
+  assert.equal((await send(e, '{"key":"x"}', 'DELETE')).status, 400);
+  assert.equal((await list(e)).drafts.length, 0);
+  for (const q of ['?map=nowhere', '?before=x', "?map=hideout'--"]) assert.equal((await ask(`/api/drafts${q}`, e)).status, 400, q);
+  assert.equal((await ask('/api/drafts', e, { method: 'POST', body: '{}' })).status, 405);
+  assert.equal((await ask('/api/drafts', e, { headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
+  assert.equal((await send({ ...e, POSTS: { limit: async () => ({ success: false }) } }, { key: key(1), link: LINK })).status, 429);
+  assert.equal((await ask('/api/drafts')).status, 503, 'no database yet');
+});
+test('the list comes in pages and forgets the oldest drafts', async () => {
+  const e = shared();
+  for (let i = 0; i < KEEP + 5; i++) await send(e, { key: key(i), link: LINK });
+  const first = await list(e), second = await list(e, `?before=${first.drafts.at(-1).id}`);
+  assert.deepEqual([first.drafts.length, first.more, second.drafts[0].id], [PAGE, true, first.drafts.at(-1).id - 1]);
+  const last = await list(e, `?before=${first.drafts[0].id - KEEP + 4}`);
+  assert.deepEqual([last.drafts.length, last.more], [3, false]);
 });

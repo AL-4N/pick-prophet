@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stats, pretty } from '../src/data.mjs';
 import { ORDER, suggest, suggestBans, rankAll } from '../src/engine.mjs';
-import { flip } from '../src/coach.mjs';
-import { explainPick, explainLead, explainGap, explainBan, theirReasons } from '../src/explain.mjs';
+import { flip, review } from '../src/coach.mjs';
+import { explainPick, explainLead, explainGap, explainBan, explainChoice, theirReasons } from '../src/explain.mjs';
 import { helpTexts } from '../src/help.mjs';
 import { CLEAR } from '../web/history.mjs';
 
@@ -47,3 +47,19 @@ test("their reasons are told from your side", () => {
   }
 });
 test('every help text is there', () => { for (const [title, lines] of Object.values(helpTexts({ CLEAR }))) { assert.ok(title); lines.forEach((l) => clean(l, title)); } });
+
+test('a pick review says what was good and bad, and never mixes the two up', () => {
+  const full = { map: 'safe-zone', side: 'first', seat: null, bans: ['edgar'], allies: ['poco', 'bea', 'bo'], enemies: ['nori', 'colt', 'tick'], rank: null, owned: null, me: null };
+  for (const map of maps) for (const x of review({ ...full, map })) {
+    const { good, bad } = explainChoice(x.pick, x.top[0], map, x.later);
+    [...good, ...bad].forEach((l) => clean(l, `${map} ${x.slug}`));
+    assert.ok(x.place === 1 || bad.some((l) => l.startsWith(pretty(x.best))), 'says what the best pick had over it');
+    assert.ok(good.every((l) => !/\(−/.test(l)), good.join(' '));
+    assert.deepEqual(x.top.map((p) => p.total), x.top.map((p) => p.total).sort((a, b) => b - a));
+    assert.ok(x.of > 80 && x.top.length === 5 && x.place <= x.of);
+  }
+  assert.deepEqual(review(full).map((x) => x.later), [['nori', 'colt', 'tick'], ['tick'], ['tick']]);
+  for (const s of states) for (const p of rankAll(s).slice(0, 3)) { const r = explainChoice(p, p, s.map); [...r.good, ...r.bad].forEach((l) => clean(l, s.map)); assert.ok(r.good.length, `${s.map} ${p.slug}`); }
+  const me = rankAll(states[0]).find((p) => p.slug === 'bea');
+  assert.ok(explainChoice(me, me, states[0].map).bad.includes('Yours has no gadget.'));
+});

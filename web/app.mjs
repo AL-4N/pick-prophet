@@ -99,6 +99,11 @@ function drawLens() {
   $('lens-me').textContent = account || !owned.size ? 'My account' : 'My brawlers';
   for (const i of $('lens').querySelectorAll('input')) i.checked = i.value === (isMine() ? 'me' : 'all');
 }
+// The logo opens the map screen. "Back to last draft" there brings your draft back.
+function goHome() {
+  if (draft.phase === 'map') { practising = false; render(); } else newDraft();
+  scrollTo(0, 0);
+}
 const newDraft = (map = null) => change((d) => Object.assign(d, fresh(), { shared: false }, map ? { map, phase: 'bans' } : {}));
 
 const maxBans = () => (draft.practice ? 3 : MAX_BANS); // in practice the other three come from the bots
@@ -795,6 +800,7 @@ $('dock-find').addEventListener('click', () => { const box = $('find'); if (!box
 }
 const SHORTCUTS = [['Any letter', 'Search for a brawler or map'], ['Enter', 'Take the first result'], [',', 'Put it between names to add several at once'], ['1 to 6', 'Take a suggestion'], ['0', 'Switch between your account and in general'], ['Ctrl or Cmd + Z', 'Undo'], ['Ctrl or Cmd + Shift + Z', 'Redo'], ['Esc', 'Close a window, or stop swapping a pick'], ['?', 'Show this list']];
 const shortcuts = () => openSheet('Keyboard shortcuts', h('dl', { class: 'keys' }, SHORTCUTS.map(([k, what]) => h('div', {}, h('dt', {}, h('kbd', {}, k)), h('dd', {}, what)))));
+$('home').addEventListener('click', (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); goHome(); });
 $('keys-open').hidden = touch;
 $('keys-open').addEventListener('click', shortcuts);
 addEventListener('hashchange', openShared);

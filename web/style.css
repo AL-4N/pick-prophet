@@ -41,7 +41,8 @@ kbd { display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.3
 
 .top, .board-in, .work, .maps, footer { width: 100%; max-width: 74rem; margin-inline: auto; padding-inline: clamp(1rem, 3vw, 2rem); }
 .top { display: flex; align-items: center; gap: .6rem .75rem; padding-block: .6rem; flex-wrap: wrap; }
-.top h1 { display: flex; align-items: center; gap: .6rem; font-size: 1.15rem; font-weight: 900; margin-right: auto; } .top h1 img { border-radius: 7px; }
+.top h1 { font-size: 1.15rem; font-weight: 900; margin-right: auto; } .top h1 img { border-radius: 7px; }
+.top h1 a { display: flex; align-items: center; gap: .6rem; min-height: 44px; text-decoration: none; } .top h1 a:hover span { text-decoration: underline; text-underline-offset: .25em; }
 
 /* My account or in general */
 .lens { align-items: center; gap: 0; } .lens legend { float: left; margin-right: .6rem; color: var(--soft); font-size: .9rem; }
@@ -287,12 +288,14 @@ footer { padding-block: 1.25rem 2rem; font-size: .85rem; color: var(--soft); dis
 .keys div { display: grid; grid-template-columns: 13rem 1fr; gap: .8rem; align-items: center; padding: .5rem 0; border-top: 1px solid var(--line); } .keys div:first-child { border: 0; } .keys kbd { margin: 0; height: 1.8rem; padding: 0 .6rem; font-size: .9rem; }
 .dock { display: none; }
 
+/* Keep the header on one row */
+@media (max-width: 80rem) { .rank-text, .lens legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media (min-width: 36.01rem) and (max-width: 72rem) { .top { gap: .5rem; } .top button, .lens span { padding-inline: .65rem; } .rank select { width: 7.5rem; } #roster-open { max-width: 8.5rem; } }
 @media (max-width: 62rem) {
   /* Title on top, teams side by side underneath */
   .stage { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "mid mid" "us them" "bans bans"; }
   #app[data-turn="mine"] { --lean: 42vw; } #app[data-turn="theirs"] { --lean: -42vw; } #app[data-turn="ahead"] { --lean: 42vw; } #app[data-turn="behind"] { --lean: -42vw; }
   .slots { max-width: 21rem; } .team.them .slots { margin-left: auto; }
-  .rank-text, .lens legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (max-width: 52rem) {
   .work, .finish { grid-template-columns: minmax(0, 1fr); }
@@ -306,9 +309,10 @@ footer { padding-block: 1.25rem 2rem; font-size: .85rem; color: var(--soft); dis
 @media (max-width: 36rem) {
   /* Two short rows, so the pick button stays on screen */
   .top { gap: .45rem; padding-block: .45rem; }
-  .top h1 { margin: 0; } .top h1 span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .work kbd { display: none; } /* no room for key hints */
+  .top h1 { margin: 0; } .top h1 a { min-width: 44px; justify-content: center; margin-inline: -7px; } .top h1 span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .rank, .rank select { flex: 1; min-width: 0; } #tiers-open { display: none; } .narrow-only { display: block; }
-  #roster-open { max-width: 8.5rem; padding-inline: .7rem; } #history-open { padding-inline: .7rem; }
+  #roster-open { max-width: 7.4rem; padding-inline: .7rem; } #history-open { padding-inline: .7rem; }
   .lens { order: 9; flex: 1 0 100%; } .lens label { flex: 1; } .lens span { min-height: 42px; }
   #find-map { flex: 1 1 100%; } .maps-tools { width: 100%; } .maps-tools button { flex: 1 1 auto; padding-inline: .6rem; }
   .board-in { padding-block: .7rem .8rem; gap: .6rem; }

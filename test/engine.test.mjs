@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stats, traits, mapTraits, mapInfo, pastMaps, rateNew, brawlers } from '../src/data.mjs';
 import { matchup, realMatchup } from '../src/matchups.mjs';
-import { suggest, suggestBans, scorePick, compare, turn, stack, ORDER } from '../src/engine.mjs';
+import { risk, suggest, suggestBans, scorePick, compare, turn, stack, ORDER } from '../src/engine.mjs';
 import { findBrawler, findMap, findSeveral } from '../src/names.mjs';
 
 const state = (o = {}) => ({ map: 'safe-zone', side: 'first', bans: [], allies: [], enemies: [], rank: null, owned: null, ...o });
@@ -27,6 +27,8 @@ test('never suggests taken or unowned brawlers', () => {
 test('last pick carries no counter risk, first pick does', () => {
   assert.equal(scorePick('bea', state({ side: 'second', enemies: ['colt', 'bo', 'emz'], allies: ['nori', 'bibi'] })).parts.risk + 0, 0);
   assert.ok(scorePick('bea', state()).parts.risk < 0);
+  const s = state(), full = risk('bea', s, 3, new Set());
+  assert.ok(Math.abs(scorePick('bea', s).parts.risk + full.value / 2) < 1e-9, 'half of it is already in the win rates');
 });
 test('a known counter gains score when its target is on the enemy team', () => {
   let checked = 0;

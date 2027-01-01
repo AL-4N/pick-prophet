@@ -1,6 +1,6 @@
 // The "Why?" texts. They only reword numbers the scoring already produced, so they can't disagree with it.
 import { stats, pretty, mapInfo } from './data.mjs';
-import { versus, need } from './engine.mjs';
+import { versus, need, RISK } from './engine.mjs';
 
 const pts = (x) => { const r = Math.abs(x) < 0.05 ? 0 : x; return `${r < 0 ? '−' : '+'}${Math.abs(r).toFixed(1)}`; };
 const num = (n) => n.toLocaleString('en-US');
@@ -40,7 +40,7 @@ export function explainPick(p, state) {
   ].filter(Boolean) });
   if (!parts[2].lines.length) parts[2].lines.push(p.pals.length ? 'No strong link with your team, good or bad.' : 'Nobody on your team yet.');
   parts.push({ name: 'Risk', value: p.parts.risk, lines: p.danger.threats.length
-    ? [`They can still pick ${names(p.danger.threats.map((t) => t.slug))} into it.`, 'The more picks they have left, the more this costs.']
+    ? [`They can still pick ${names(p.danger.threats.map((t) => t.slug))} into it.`, 'The more picks they have left, the more this costs. Only half of it counts, because the win rates already include games where it got countered.']
     : ['They have no picks left that counter it.'] });
   const who = playerOf(p, state);
   if (p.me && !p.me.blank) parts.push({ name: who ?? 'You', value: p.parts.you, lines: p.me.notes?.length ? p.me.notes.map((n) => `${plain(n.text)}.`) : [`About the same as ${who ? `${who}'s` : 'your'} other brawlers.`] });
@@ -67,7 +67,7 @@ export function explainGap(a, b, who = null) {
 export function explainChoice(p, best, map, later = []) {
   const good = [], bad = [], where = pretty(map), than = best && best.slug !== p.slug ? best : null;
   const parts = (x) => ({ map: x.parts.strength, counters: x.parts.counter, team: x.parts.synergy + x.parts.team, risk: x.parts.risk });
-  const a = parts(p), b = than ? parts(than) : a, behind = (k) => b[k] - a[k] >= 1;
+  const a = parts(p), b = than ? parts(than) : a, behind = (k, by = 1) => b[k] - a[k] >= by;
   const onMap = (x) => `${pts(x.parts.strength)}${x.str.top ? `, wins ${x.str.top.wr.toFixed(1)}%` : ''}`;
   const both = (list) => list.map((v) => `${pretty(v.enemy ?? v.ally)} (${pts(v.d)})`).join(' and ');
   const say = (list, lines) => list.push(...lines.filter(Boolean));
@@ -81,14 +81,14 @@ export function explainChoice(p, best, map, later = []) {
   say(bad, [clashes.length && `Doesn't work well with ${both(clashes)}.`, ...p.added.filter((f) => f.cost >= 0.6).map((f) => (['lobs', 'heals', 'melee', 'walls'].includes(f.id) ? `${plain(f.text)}.` : `Your team still needed ${need(f.text)}.`))]);
   const answers = later.map((e) => ({ enemy: e, d: versus(p.slug, e, map).d })).filter((v) => v.d <= -1);
   if (answers.length) bad.push(`They answered with ${both(answers)}, which beats it.`);
-  else if (a.risk <= -1) bad.push(`Easy to counter with ${names(p.danger.threats.map((t) => t.slug))}.`);
+  else if (a.risk <= -RISK) bad.push(`Easy to counter with ${names(p.danger.threats.map((t) => t.slug))}.`);
   else if (!p.danger.threats.length) good.push('They had no picks left to counter it.');
-  else if (a.risk > -0.6) good.push('Hard for them to counter.');
+  else if (a.risk > -0.6 * RISK) good.push('Hard for them to counter.');
   for (const n of p.me?.notes ?? []) (/^(Warning|Not )/.test(n.text) ? bad : good).push(`${plain(n.text)}.`);
 
   if (than) {
     const more = than.vs.filter((v) => v.d >= 0.5 && v.d - (p.vs.find((w) => w.enemy === v.enemy)?.d ?? 0) >= 0.5);
-    const edge = [behind('map') && `is stronger on ${where} (${onMap(than)})`, behind('counters') && (more.length ? `beats ${both(more)}` : 'has better matchups'), behind('team') && 'fits your team better', behind('risk') && 'is harder to counter'].filter(Boolean);
+    const edge = [behind('map') && `is stronger on ${where} (${onMap(than)})`, behind('counters') && (more.length ? `beats ${both(more)}` : 'has better matchups'), behind('team') && 'fits your team better', behind('risk', RISK) && 'is harder to counter'].filter(Boolean);
     bad.push(edge.length ? `${than.name} ${edge.length > 1 ? `${edge.slice(0, -1).join(', ')} and ${edge.at(-1)}` : edge[0]}.` : `${than.name} is a little better overall.`);
   }
   return { good, bad };

@@ -98,12 +98,12 @@ Scores are in rough win-rate points.
 - **Your rank** (if you choose one): how your rank's results differ, overall and in this mode. Differences that could be luck are mostly ignored
 - **Counters**: matchups into their picks. 998 of 6,105 pairs are real numbers from the last 21 days of Ranked. The rest are estimates, which picked the right winner 75% of the time when tested on hidden pairs
 - **Team-mates**: pairs and trios that win together, plus gaps like no long range or no tank damage
-- **Risk**: strong counters they can still pick
+- **Risk**: strong counters they can still pick. Only half counts, because the win rates already include games where a brawler got countered
 - **You** (with a player tag): how your best trophies on that brawler compare with your others, your recent wins with it, and missing gadgets, Star Powers or gears. Between -5 and +4
 
 How much each part counts is a judgment call, so treat the score as a guide, not a win chance. It assumes a 1-2-2-1 pick order.
 
-**Does it work?** The first picks were tested on 3.1 million picks from 1 January 2027, after the stats were made (games from [Brawl Time Ninja](https://brawltime.ninja/tier-list/ranked)). The top 5 on each map had a win rate 5.0 points above the average pick there. A plain tier list got 2.3 and the best win rates of the last month got 5.4, so for first picks the extra rules don't help yet. Later picks, where counters matter, haven't been tested. `scripts/newgames.mjs` runs this test.
+**Does it work?** The first picks were tested on 3.1 million picks from 1 January 2027, after the stats were made (games from [Brawl Time Ninja](https://brawltime.ninja/tier-list/ranked)). The top 5 on each map had a win rate 5.4 points above the average pick there. A plain tier list got 2.3. The best win rates of the last month, without rarely picked brawlers, also got 5.4, so for first picks the score is as good as those numbers and no better. Counting all of the risk instead of half got 5.0. Later picks, where counters matter, haven't been tested. `scripts/newgames.mjs` runs this test.
 
 ## Files
 

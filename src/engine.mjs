@@ -197,6 +197,11 @@ export function risk(slug, state, enemyLeft, taken) {
   return { value: weights.reduce((s, w, i) => s + w * (threats[i]?.w ?? 0), 0), threats };
 }
 
+// Win rates come from games where, on average, half of the other team picked afterwards and could counter it. So they already hold
+// about half of this risk, and only the other half counts for a pick. On games from after the stats were made, the top 5 first picks
+// did better this way than with all of it (scripts/newgames.mjs).
+export const RISK = 0.5;
+
 // ---------- Whose pick is it? ----------
 // In solo Ranked you control one of your team's three picks. state.seat is that pick's place in the order (0-5).
 // Your account and brawler list only count for that pick. With no seat they count for the whole team.
@@ -223,7 +228,7 @@ export function scorePick(slug, state, { enemyLeft = turn(state).enemyLeft, mine
   const fixedValue = fixed.reduce((s, h) => s + h.cost / [0, 0.2, 0.5][allies.length] * late, 0);
   const added = after.filter((h) => !before.some((b) => b.id === h.id));
   const team = clamp(0.5 * fixedValue - cost(added), -5, 3);
-  const danger = risk(slug, state, enemyLeft, taken);
+  const full = risk(slug, state, enemyLeft, taken), danger = { ...full, value: RISK * full.value };
   const you = me?.value ?? 0;
   const total = str.value + counter + synergy + team - danger.value + you;
   const pick = { slug, name: pretty(slug), total, parts: { strength: str.value, counter, synergy, team, risk: -danger.value, you }, me, str, vs, pals, trio, fixed, added, danger };
@@ -309,7 +314,7 @@ function explain(p, state) {
   for (const h of p.added) if (h.cost >= 0.6) add(h.cost + 0.2, h.id === 'lobs' || h.id === 'heals' || h.id === 'melee' || h.id === 'walls' ? `Warning: ${h.text}` : `Warning: your team would have no ${h.text}`);
   if (p.danger.threats.length) {
     const t = p.danger.threats.slice(0, 2).map((x) => pretty(x.slug)).join(' or ');
-    if (p.danger.value >= 1.5) add(p.danger.value, `Risk: they can still answer with ${t}`);
+    if (p.danger.value >= 1.5 * RISK) add(p.danger.value, `Risk: they can still answer with ${t}`);
     else add(0.4, `Hard to counter from what's left (watch for ${t})`);
   }
   if (!out.length) add(0, 'Nothing stands out either way, so it scores about average');

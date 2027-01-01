@@ -13,10 +13,19 @@ const headers = {
 const reply = (status, body) => new Response(JSON.stringify(body), { status, headers });
 const fail = (status, error) => reply(status, { error });
 
+// Files under /v/ are kept by browsers for a year. Without this, a file that was missing for one second during an
+// update would be remembered as missing for that whole year.
+async function missing(request, env) {
+  const page = await env.ASSETS.fetch(new URL('/404', request.url));
+  const out = new Response(page.body, { status: 404, headers: page.headers });
+  out.headers.set('cache-control', 'no-store');
+  return out;
+}
+
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (!pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (!pathname.startsWith('/api/')) return missing(request, env);
     const m = pathname.match(/^\/api\/player\/([^/]+)$/);
     if (!m) return fail(404, 'not-found');
     if (request.method !== 'GET') return fail(405, 'method');

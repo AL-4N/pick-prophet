@@ -1,6 +1,8 @@
 import { stats, traits, mapTraits, brawlers, pretty } from './src/data.mjs';
-import { suggest, suggestBans, scorePick, compare, turn, versus, seats, yours, ORDER } from './src/engine.mjs';
+import { suggest, suggestBans, rankAll, scorePick, compare, prepare, turn, versus, seats, yours, ORDER } from './src/engine.mjs';
 import { tiers, bestMaps, bestTrios, review, flip, botPick, botBans, CLOSE as NEAR } from './src/coach.mjs';
+import { explainPick, explainLead, explainBan, theirReasons } from './src/explain.mjs';
+import { helpTexts } from './src/help.mjs';
 import { pack, unpack, join } from './backup.mjs';
 import { findBrawler } from './src/names.mjs';
 import { h, button, pts, face, mapPicture, store } from './ui.mjs';
@@ -18,6 +20,7 @@ const KEYS = 6; // number keys; no brawler name starts with 1 to 6
 const ENOUGH = 500; // fewer games than this on one map is mostly luck, so leave it off the map's list
 const touch = matchMedia('(pointer: coarse)').matches;
 const known = { maps: Object.keys(stats.maps), brawlers, ranks: Object.keys(stats.ranks) };
+const HELP = helpTexts({ CLEAR });
 const mineNow = () => yours(draft);
 const byName = (a, b) => pretty(a).localeCompare(pretty(b));
 
@@ -121,6 +124,18 @@ function sheetFrom(back, title, ...body) {
   if (!$('sheet').open) $('sheet').showModal();
   $('sheet').scrollTop = 0;
 }
+// A round "?" next to a heading. It opens a short text and, inside another sheet, goes back to where you were.
+const help = (topic, back = null) => button('?', () => sheetFrom(back, HELP[topic][0], h('div', { class: 'help-text' }, HELP[topic][1].map((t) => h('p', {}, t)))), 'help', { 'aria-label': `Explain: ${HELP[topic][0]}`, title: HELP[topic][0] });
+const titled = (heading, topic, back) => h('div', { class: 'titled' }, heading, help(topic, back));
+const partList = (parts) => h('dl', { class: 'explain' }, parts.map((p) => h('div', {}, h('dt', {}, p.name), h('dd', { class: `score ${p.value >= 0.5 ? 'good' : p.value <= -0.5 ? 'poor' : ''}` }, pts(p.value)), h('dd', { class: 'lines' }, p.lines.map((l) => h('p', {}, l))))));
+function scoreSheet(p, next = null, back = null) {
+  const again = () => scoreSheet(p, next, back);
+  sheetFrom(back, `Why ${p.name} scores ${pts(p.total)}`,
+    next ? h('p', { class: 'lead-line' }, explainLead(p, next)) : null,
+    partList(explainPick(p, engineState())),
+    h('div', { class: 'total' }, h('span', {}, 'Total'), h('span', { class: 'score' }, pts(p.total))),
+    button('What do these points mean?', () => sheetFrom(again, HELP.score[0], h('div', { class: 'help-text' }, HELP.score[1].map((t) => h('p', {}, t)))), 'quiet more'));
+}
 function mapSheet(map, back = null) {
   const again = () => mapSheet(map, back);
   const top = Object.entries(stats.maps[map].top).filter(([, s]) => s.games >= ENOUGH).sort((a, b) => b[1].wr - a[1].wr);
@@ -146,6 +161,7 @@ function tierSheet(map = draft.map ?? history[0]?.map ?? known.maps[0], back = n
   const all = tiers(map, rank || null), weak = all.at(-1);
   sheetFrom(back, 'Tier list',
     h('div', { class: 'tier-tools' }, h('label', { for: 'tier-map', class: 'sr' }, 'Map'), pick,
+      help('tiers', again),
       owned.size ? button('Only mine', () => { tierMine = !tierMine; again(); }, 'role', { 'aria-pressed': String(tierMine) }) : null),
     h('div', { class: 'roles', role: 'group', 'aria-label': 'Show one class' }, ROLES.map(([k, label]) => button(label, () => { tierRole = tierRole === k ? null : k; again(); }, 'role', { 'aria-pressed': String(tierRole === k) }))),
     all.slice(0, -1).map(row),
@@ -164,7 +180,7 @@ function brawlerSheet(slug, back = null) {
       h('p', {}, h('strong', {}, ROLE_NAME[traits[slug].role])),
       h('p', {}, all ? `Wins ${all.wr.toFixed(1)}% of Ranked games. In ${all.pick.toFixed(1)}% of picks and banned in ${all.ban.toFixed(0)}% of drafts.` : 'Too new for Ranked stats.'),
       mine ? h('p', { class: 'gist' }, `Yours is Power ${mine.power} with a best of ${mine.best.toLocaleString('en-US')} trophies.`) : null)),
-    now ? h('section', { class: 'in-draft' }, h('h3', {}, 'In this draft'), h('p', { class: 'score' }, pts(now.total)), reasonList(now.reasons), button(`Pick ${pretty(slug)}`, () => { $('sheet').close(); take(slug); }, 'solid')) : null,
+    now ? h('section', { class: 'in-draft' }, h('h3', {}, 'In this draft'), h('p', { class: 'score' }, pts(now.total)), reasonList(now.reasons), h('div', { class: 'acts' }, button(`Pick ${pretty(slug)}`, () => { $('sheet').close(); take(slug); }, 'solid'), button('Explain the score', () => scoreSheet(now, null, again), 'quiet'))) : null,
     all ? h('section', {}, h('h3', {}, 'Best maps'), h('ul', { class: 'best-maps' }, bestMaps(slug, rank || null).map((m) => h('li', {}, button([mapPicture(m.map), h('span', {}, pretty(m.map))], () => mapSheet(m.map, again), 'map'))))) : null,
     group('Beats', b?.strong), group('Loses to', b?.weak), group('Good with', Object.fromEntries(Object.entries(b?.mates ?? {}).filter(([, x]) => x.d > 0))));
 }
@@ -248,7 +264,7 @@ function banTray() {
       return h('li', { class: b ? 'full' : '' }, b ? button([face(b), h('span', {}, pretty(b))], () => change((d) => d.bans.splice(i, 1)), '', { 'aria-label': `Remove ban on ${pretty(b)}` }) : null);
     })),
     h('fieldset', {}, h('legend', { class: 'sr' }, 'Who picks first?'), side('first', 'We pick first'), side('second', 'They pick first')),
-    h('fieldset', { class: 'seats' }, h('legend', {}, 'Which pick is yours?'), seats(draft.side).map((i) => choice('seat', i, draft.seat === i, String(i + 1), () => { draft.seat = i; })), choice('seat', 'all', draft.seat === null, 'All', () => { draft.seat = null; })),
+    h('fieldset', { class: 'seats' }, h('legend', {}, 'Which pick is yours?', help('seat')), seats(draft.side).map((i) => choice('seat', i, draft.seat === i, String(i + 1), () => { draft.seat = i; })), choice('seat', 'all', draft.seat === null, 'All', () => { draft.seat = null; })),
     button(draft.bans.length || draft.practice ? 'Start picks' : 'Start without bans', () => change((d) => { if (d.practice) d.bans.push(...botBans({ ...d, rank: rank || null })); d.phase = 'picks'; }), 'go'));
 }
 
@@ -284,19 +300,20 @@ function suggestions(ranking) {
     h('article', { class: 'best' },
       h('div', { class: 'best-head' }, button(face(best.slug, { size: 96 }), () => brawlerSheet(best.slug), 'portrait', { 'aria-label': `More about ${best.name}` }), h('h2', {}, best.name), h('span', { class: 'score' }, h('span', { class: 'sr' }, 'Score '), pts(best.total))),
       reasonList(best.reasons),
-      button(`Pick ${best.name}`, () => take(best.slug), 'solid'),
+      h('div', { class: 'acts' }, button(`Pick ${best.name}`, () => take(best.slug), 'solid'), button('Explain the score', () => scoreSheet(best, ranked[1]), 'quiet')),
       matchupFaces(best.slug),
       h('dl', { class: 'parts' }, parts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, pts(v)))))),
-    pair ? h('p', { class: 'pair' }, 'Best two together: ', pair.picks.map((b) => face(b, { size: 36 })), h('strong', {}, pairText(pair.picks))) : null,
+    pair ? h('p', { class: 'pair' }, h('span', {}, 'Best two together', help('pair')), pair.picks.map((b) => face(b, { size: 36 })), h('strong', {}, pairText(pair.picks))) : null,
     rest.length ? h('h3', {}, 'Also good') : null,
     h('ul', { class: 'others' }, rest.map((p) => h('li', {},
       h('details', {},
-        h('summary', {}, face(p.slug), h('span', { class: 'who' }, p.name), h('span', { class: 'gist' }, p.reasons[0]), h('span', { class: 'score' }, pts(p.total))),
-        reasonList(p.reasons), matchupFaces(p.slug)),
+        h('summary', {}, face(p.slug), h('span', { class: 'who' }, p.name), h('span', { class: 'gist' }, p.reasons[0]), h('span', { class: 'score' }, pts(p.total)), whyTag()),
+        reasonList(p.reasons), matchupFaces(p.slug), button('Explain the score', () => scoreSheet(p), 'quiet more')),
       button('Pick', () => take(p.slug), 'quiet', { 'aria-label': `Pick ${p.name}` })))),
     ranked.length > 5 ? button(showMore ? 'Show fewer' : 'Show 10 more', () => { showMore = !showMore; render(); }, 'quiet more') : null);
 }
 
+const whyTag = () => h('span', { class: 'why-tag' }, 'Why?');
 function guess() {
   return h('section', { class: 'suggest' }, h('h2', { class: 'plain' }, 'Who would you pick?'),
     h('p', {}, 'Choose from the list. You\'ll see how it compares at the end.'),
@@ -306,21 +323,22 @@ function banIdeas() {
   const list = suggestBans(engineState());
   ideas = list.map((b) => b.slug);
   return h('section', { class: 'suggest' },
-    h('h2', { class: 'plain' }, 'Worth banning here'),
+    titled(h('h2', { class: 'plain' }, 'Worth banning here'), 'bans'),
     h('ul', { class: 'others' }, list.map((b) => h('li', {},
-      h('div', { class: 'row' }, face(b.slug), h('span', { class: 'who' }, b.name),
-        h('span', { class: 'gist' }, `${b.str.top ? `Wins ${b.str.top.wr.toFixed(1)}% on this map` : 'Strong in this mode'}, banned in ${b.str.ban.toFixed(0)}% of drafts`)),
+      h('details', {}, h('summary', { class: 'no-score' }, face(b.slug), h('span', { class: 'who' }, b.name),
+        h('span', { class: 'gist' }, `${b.str.top ? `Wins ${b.str.top.wr.toFixed(1)}% on this map` : 'Strong in this mode'}, banned in ${b.str.ban.toFixed(0)}% of drafts`), whyTag()),
+        partList(explainBan(b, engineState()))),
       button('Ban', () => take(b.slug), 'quiet', { 'aria-label': `Ban ${b.name}`, disabled: draft.bans.length >= maxBans() })))));
 }
 
 // The same engine run from their side of the draft.
 function theirIdeas() {
-  const flipped = { ...flip(draft), rank: rank || null };
-  const list = suggest(flipped, 6).picks;
+  const list = rankAll({ ...flip(draft), rank: rank || null }).slice(0, 6);
   ideas = list.map((p) => p.slug);
   return h('section', { class: 'likely' },
-    h('h2', { class: 'plain' }, 'Their best picks right now'),
-    h('ul', {}, list.map((p) => h('li', {}, button([face(p.slug, { size: 56 }), h('span', {}, p.name)], () => take(p.slug), 'tile', { 'aria-label': `They picked ${p.name}`, title: p.reasons[0] })))));
+    titled(h('h2', { class: 'plain' }, 'Their best picks right now'), 'theirs'),
+    h('ul', {}, list.map((p) => h('li', {}, button([face(p.slug, { size: 56 }), h('span', {}, p.name)], () => take(p.slug), 'tile', { 'aria-label': `They picked ${p.name}` })))),
+    button('Why these?', () => openSheet('Why they might pick these', h('ul', { class: 'their-why' }, list.map((p) => h('li', {}, face(p.slug), h('div', {}, h('strong', {}, p.name), theirReasons(p).slice(0, 3).map((r) => h('p', {}, r))))))), 'quiet more'));
 }
 
 function picker(ranking = null) {
@@ -367,7 +385,7 @@ function reviewPanel() {
   const near = judged.filter((x) => x.gap <= NEAR).length;
   const sum = solo.length ? { 'Best pick': 'You found the best pick', Great: 'Your pick was close to the best', Good: 'Your pick was good, with better around', Okay: 'Your pick was okay, with better around', Costly: 'Your pick cost your team a lot' }[solo[0].word]
     : `${near} of your 3 picks ${near === 1 ? 'was' : 'were'} close to the best`;
-  return h('div', { class: 'review' }, h('h3', {}, sum), h('ul', {}, list.map((x) => h('li', {}, face(x.slug), h('div', {},
+  return h('div', { class: 'review' }, titled(h('h3', {}, sum), 'review'), h('ul', {}, list.map((x) => h('li', {}, face(x.slug), h('div', {},
     h('p', {}, h('strong', {}, x.mine ? `You (${pretty(x.slug)})` : pretty(x.slug)), ' ', h('span', { class: `mark ${x.gap <= NEAR ? 'good' : x.gap > 5 ? 'poor' : ''}` }, x.word)),
     h('p', { class: 'gist' }, x.place === 1 ? 'Nothing scored higher at that point.' : `${place(x.place)} best at that point. ${pretty(x.best)} scored ${x.gap.toFixed(1)} higher.`))))),
   h('p', { class: 'gist' }, "This compares you with the site's own scores, so it's a guide, not proof."));
@@ -391,14 +409,14 @@ function finish() {
   const saved = history.find((x) => x.id === draft.id) ?? { ...entry, result: null };
   const verdict = Math.abs(c.edge) < CLEAR ? 'This draft is about even' : c.edge > 0 ? 'Your draft looks better' : 'Their draft looks better';
   return h('section', { class: 'finish' },
-    h('h2', {}, verdict),
+    titled(h('h2', {}, verdict), 'verdict'),
     h('p', {}, `Score ${pts(c.edge)}. That's a rough comparison, not a win chance.`),
     draft.practice ? null : h('div', { class: 'outcome' }, h('h3', {}, 'How did the match go?'),
       h('div', { class: 'outcome-row' }, resultButtons(saved, mark), account && !saved.result ? button('Check my battles', () => sync({ ask: true }), 'quiet') : null),
       h('p', { class: 'gist' }, saved.auto ? 'Filled in from your battle log.' : account && !saved.result ? 'Or play the match and come back, and this fills in by itself.' : '')),
     reviewPanel(),
     gamePlan(),
-    h('h3', { id: 'vs-title', class: 'vs-title' }, 'How each of yours does against each of theirs'),
+    titled(h('h3', { id: 'vs-title', class: 'vs-title' }, 'How each of yours does against each of theirs'), 'duels'),
     h('div', { class: 'scroll' }, h('table', { 'aria-labelledby': 'vs-title' },
       h('thead', {}, h('tr', {}, h('td', {}), draft.enemies.map((e) => h('th', { scope: 'col' }, face(e), h('span', {}, pretty(e)))))),
       h('tbody', {}, draft.allies.map((a) => h('tr', {}, h('th', { scope: 'row' }, face(a), h('span', {}, pretty(a))), draft.enemies.map((e) => {
@@ -599,4 +617,11 @@ roster.addEventListener('close', () => {
 ownLabel();
 render();
 openShared();
+// Use the quiet moments while you look for your map: work out matchups and fetch the first faces.
+{
+  const todo = [...brawlers], soon = window.requestIdleCallback ?? ((f) => setTimeout(() => f({ timeRemaining: () => 0 }), 40));
+  const step = (time) => { do prepare(todo.pop()); while (todo.length && time.timeRemaining() > 4); if (todo.length) soon(step); };
+  soon(step);
+  if (draft.phase === 'map' && !navigator.connection?.saveData) addEventListener('load', () => soon(() => { for (const b of [...brawlers].sort(byName).slice(0, 24)) new Image().src = `/img/brawlers/${b}.png`; }));
+}
 refreshIfOld(10 * 60e3);

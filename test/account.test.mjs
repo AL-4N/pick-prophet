@@ -135,3 +135,9 @@ test('a real-looking lookup survives the whole trip', async () => {
   assert.deepEqual([b[0].me, b[0].map, b[0].them], ['bea', 'safe-zone', ['nori', 'emz', 'ash']]);
   for (const s of brawlers) assert.ok(readAccount(raw).brawlers[s], s);
 });
+test('a missing file shows the 404 page and is never kept by the browser', async () => {
+  let asked;
+  const ASSETS = { fetch: async (u) => { asked = new URL(u).pathname; return new Response('page', { headers: { 'cache-control': 'public, max-age=31536000, immutable', 'x-frame-options': 'DENY' } }); } };
+  const res = await worker.fetch(new Request('https://site.test/v/abc/app.mjs'), env({ ASSETS }));
+  assert.deepEqual([asked, res.status, res.headers.get('cache-control'), res.headers.get('x-frame-options'), await res.text()], ['/404', 404, 'no-store', 'DENY', 'page']);
+});

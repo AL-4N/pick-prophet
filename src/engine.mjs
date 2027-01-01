@@ -82,14 +82,20 @@ export function strength(slug, map, rank) {
 }
 
 // ---------- 2. Matchups, including this map's own quirks ----------
+const quirks = new Map(); // map -> "a|b" -> that pair's own result on the map
+function quirkOf(a, b, map) {
+  let list = quirks.get(map);
+  if (!list) {
+    quirks.set(map, list = new Map());
+    for (const x of stats.maps[map].duels) for (const [k, sign] of [[`${x.a}|${x.b}`, 1], [`${x.b}|${x.a}`, -1]]) if (!list.has(k)) list.set(k, clamp(sign * x.d * x.games / (x.games + 600), -4, 4));
+  }
+  return list.size ? list.get(`${a}|${b}`) : undefined;
+}
+// Range is worth more on open maps: true in 59 of 97 of the published per-map matchups, so only a nudge.
+const gap = (base, a, b, map, quirk) => base.d + clamp(0.2 * (traits[a].range - traits[b].range) * (mapTraits[map].open - 3), -1.5, 1.5) + (quirk ?? 0);
 export function versus(a, b, map) {
-  const base = matchup(a, b);
-  // Range is worth more on open maps: true in 59 of 97 of the published per-map matchups, so only a nudge.
-  const m = { ...base, d: base.d + clamp(0.2 * (traits[a].range - traits[b].range) * (mapTraits[map].open - 3), -1.5, 1.5) };
-  const quirk = stats.maps[map].duels.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
-  if (!quirk) return m;
-  const extra = clamp((quirk.a === a ? 1 : -1) * quirk.d * quirk.games / (quirk.games + 600), -4, 4);
-  return { ...m, d: m.d + extra, quirk: extra };
+  const base = matchup(a, b), quirk = quirkOf(a, b, map), d = gap(base, a, b, map, quirk);
+  return quirk === undefined ? { ...base, d } : { ...base, d, quirk };
 }
 
 // Three tanks on one team are partly the same problem, so each extra counter adds less.
@@ -144,20 +150,39 @@ export function holes(team, enemies, map) {
 }
 
 // ---------- 5. What could they still pick into it? ----------
+// Everyone who beats this brawler here, worst first. The stats never change while the page is open, so each list is made once.
+const lists = new Map(), odds = new Map();
+// How likely each brawler is to be picked here at all.
+function chances(map, rank) {
+  const key = `${map}|${rank ?? ''}`;
+  let list = odds.get(key);
+  if (!list) odds.set(key, list = brawlers.map((c) => {
+    const s = strength(c, map, rank);
+    return [c, clamp(0.35 + s.value / 8 + Math.log2(Math.max(s.pick ?? 0.1, 0.1)) / 12, 0.05, 1)];
+  }));
+  return list;
+}
+function counters(slug, map, rank) {
+  const key = `${slug}|${map}|${rank ?? ''}`, done = lists.get(key);
+  if (done) return done;
+  const threats = [];
+  for (const [c, likely] of chances(map, rank)) {
+    if (c === slug) continue;
+    const d = gap(matchup(slug, c), slug, c, map, quirkOf(slug, c, map));
+    if (d >= 0) continue;
+    threats.push({ slug: c, d, w: -d * likely });
+  }
+  lists.set(key, threats.sort((a, b) => b.w - a.w));
+  return threats;
+}
+// Works out one brawler's matchups ahead of time, so the first draft doesn't have to wait for all of them.
+export const prepare = (slug) => { for (const c of brawlers) matchup(slug, c); };
 export function risk(slug, state, enemyLeft, taken) {
   if (!enemyLeft) return { value: 0, threats: [] };
   const threats = [];
-  for (const c of brawlers) {
-    if (c === slug || taken.has(c)) continue;
-    const m = versus(slug, c, state.map);
-    if (m.d >= 0) continue;
-    const s = strength(c, state.map, state.rank);
-    const likely = clamp(0.35 + s.value / 8 + Math.log2(Math.max(s.pick ?? 0.1, 0.1)) / 12, 0.05, 1);
-    threats.push({ slug: c, d: m.d, w: -m.d * likely });
-  }
-  threats.sort((a, b) => b.w - a.w);
+  for (const c of counters(slug, state.map, state.rank)) if (!taken.has(c.slug) && threats.push(c) === 3) break;
   const weights = [0.5, 0.3, 0.15].slice(0, enemyLeft);
-  return { value: weights.reduce((s, w, i) => s + w * (threats[i]?.w ?? 0), 0), threats: threats.slice(0, 3) };
+  return { value: weights.reduce((s, w, i) => s + w * (threats[i]?.w ?? 0), 0), threats };
 }
 
 // ---------- Whose pick is it? ----------
@@ -190,7 +215,9 @@ export function scorePick(slug, state, { enemyLeft = turn(state).enemyLeft, mine
   const you = me?.value ?? 0;
   const total = str.value + counter + synergy + team - danger.value + you;
   const pick = { slug, name: pretty(slug), total, parts: { strength: str.value, counter, synergy, team, risk: -danger.value, you }, me, str, vs, pals, trio, fixed, added, danger };
-  pick.reasons = explain(pick, state);
+  // Written only when someone reads them: most brawlers in a ranking are never shown.
+  let words;
+  Object.defineProperty(pick, 'reasons', { enumerable: true, get: () => (words ??= explain(pick, state)) });
   return pick;
 }
 
@@ -228,8 +255,8 @@ export function suggestBans(state, count = 6) {
     const taken = new Set([...state.bans, slug]);
     const answer = risk(slug, state, 3, taken);
     // Hard to answer + strong here + the ladder already treats it as a problem.
-    const value = s.value + 0.05 * Math.min(s.ban ?? 0, 50) - 0.6 * answer.value;
-    return { slug, name: pretty(slug), value, str: s, answers: answer.threats.map((t) => pretty(t.slug)) };
+    const parts = { strength: s.value, banned: 0.05 * Math.min(s.ban ?? 0, 50), answer: -0.6 * answer.value };
+    return { slug, name: pretty(slug), value: parts.strength + parts.banned + parts.answer, parts, threats: answer.threats, str: s, answers: answer.threats.map((t) => pretty(t.slug)) };
   }).sort((a, b) => b.value - a.value).slice(0, count);
 }
 

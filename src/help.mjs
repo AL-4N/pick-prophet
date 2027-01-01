@@ -1,0 +1,40 @@
+// What the round "?" buttons say. Cut-offs come from the code that uses them, so they can't drift apart.
+import { TIERS, CLOSE } from './coach.mjs';
+
+const from = Object.fromEntries(TIERS);
+export const helpTexts = ({ CLEAR }) => ({
+  score: ['What the score means', [
+    'It adds up five things: how strong a brawler is on this map, who it counters, how it fits your team, how easily they can counter it, and how well you play it (if your account is connected).',
+    '0 is an average pick. +3 is strong, and below −2 is usually a mistake.',
+    "Points are roughly win rate, but it's a guide. It can't see skill, and some matchups are estimates.",
+    'If you choose a rank at the top, win rates shift to how brawlers do at that rank.']],
+  bans: ['How ban ideas work', [
+    "Each brawler gets points for being strong on this map and for how often other players ban it. It loses points if it's easy to counter.",
+    "So the top ones are strong, and hard to deal with if they get through.",
+    "It can't know who your opponents like to play. If someone always beats you with a brawler, ban that one."]],
+  seat: ['Which pick is yours?', [
+    'In solo Ranked you only control one of your team\'s three picks. Choose its number here.',
+    'Your account and brawler list then count for that pick only. For your team-mates, suggestions use every brawler.',
+    "Choose All if you're deciding for the whole team."]],
+  pair: ['Best two together', [
+    'You get two picks in a row here. This is the pair with the highest score together, not just the top two.',
+    'The second one is scored as if the first is already on your team, so they have to fit each other.']],
+  theirs: ['Their best picks', [
+    "This runs the same scoring from their side, so you can see what's coming.",
+    "Tap whoever they really picked. If it isn't here, find it in the list below."]],
+  verdict: ['Who has the better draft?', [
+    'This adds up both teams: how strong each brawler is here, how well the teams fit together, and all nine matchups.',
+    `Within ${CLEAR} points is about even. A plus means yours looks better.`,
+    "It isn't a win chance. A better draft helps, but playing well matters more."]],
+  review: ['How picks are rated', [
+    'Each pick is compared with the best one available at that moment, using only what you knew then.',
+    `Best pick: nothing scored higher. Great: within ${CLOSE} points. Good: within 3. Okay: within 5. Costly: more than 5 behind.`,
+    'If you set which pick is yours, yours is compared with your own brawlers only.']],
+  duels: ['Reading the table', [
+    'Each number is how your brawler on the left does against theirs on top. Green is good for you, red is bad.',
+    'They come from real Ranked games where there are enough. The rest are estimated from both kits.',
+    'Use it to choose who to fight and who to avoid.']],
+  tiers: ['What the tiers mean', [
+    `S: ${from.S} points or more above average on this map. A: ${from.A} to ${from.S}. B: ${from.B} to ${from.A}. C: down to ${String(from.C).replace('-', '−')}. D: lower than that.`,
+    "It's how strong each one is on this map before anyone picks. Once a draft starts, counters and team-mates can change a lot."]],
+});

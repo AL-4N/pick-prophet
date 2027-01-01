@@ -72,13 +72,14 @@ export function guessMatchup(a, b) {
 
 const memo = new Map();
 export function matchup(a, b) {
-  const key = `${a}|${b}`;
-  let m = memo.get(key);
+  let row = memo.get(a);
+  if (!row) memo.set(a, row = new Map());
+  let m = row.get(b);
   if (!m) {
     const r = a === b ? null : realMatchup(a, b);
     m = r ? { d: r.d, games: r.games, real: true } : { d: a === b ? 0 : guessMatchup(a, b), real: false };
     m.why = m.d === 0 ? null : m.d > 0 ? reasonFor(a, b) : reasonFor(b, a);
-    memo.set(key, m);
+    row.set(b, m);
   }
   return m;
 }

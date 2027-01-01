@@ -92,6 +92,13 @@ test('comfort rewards what you play well, without letting a short streak decide'
   assert.ok(streak > 0 && streak < 2, `3 wins moved it ${streak}`);
   assert.deepEqual(comfort({ brawlers: {} }, []), {});
 });
+test("a friend's account is scored the same as yours, with their name in the reasons", () => {
+  const a = acc({ colt: { best: 5000 }, bea: { best: 0 }, jessie: { gadgets: 0 } }), b = [...played('colt', 9, 1), ...played('piper', 1, 9)], mine = comfort(a, b), kai = comfort(a, b, 'Kai');
+  for (const slug of Object.keys(mine)) assert.equal(kai[slug].value, mine[slug].value, slug);
+  const said = Object.values(kai).flatMap((x) => x.notes.map((n) => n.text));
+  assert.ok(said.length > 20 && said.every((t) => !/\byou/i.test(t) && /Kai/.test(t)), said.find((t) => /\byou/i.test(t) || !/Kai/.test(t)));
+  assert.match(kai.piper.notes.map((n) => n.text).join(), /^Warning: won 1 of the last 10 games Kai played with it|,Warning: won 1 of/);
+});
 test('in general leaves your account out, and my account puts it in', () => {
   const account = acc({ bea: { best: 9000 } }), me = comfort(account, []), owned = new Set(['bea', 'colt', 'bo']);
   const base = { map: 'safe-zone', side: 'first', seat: null, bans: [], allies: [], enemies: [], rank: null }, top = (on) => suggest({ ...base, ...personal(on, owned, me) }, 99).picks.map((p) => [p.slug, p.total]);

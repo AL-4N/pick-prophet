@@ -23,6 +23,7 @@
     <legend>Picks for</legend>
     <label><input type="radio" name="lens" value="me"><span id="lens-me">My account</span></label>
     <label><input type="radio" name="lens" value="all"><span>In general</span></label>
+    <button type="button" id="friend-add" class="quiet" hidden>Add friend</button>
   </fieldset>
   <label class="rank"><span class="rank-text">Your rank</span>
     <select id="rank">
@@ -43,7 +44,7 @@
   <div id="account"></div>
   <details class="backup">
     <summary>Move to another device</summary>
-    <p>Save a file here, send it to your other phone or computer, and load it there. It has your brawlers, rank, drafts and player tag.</p>
+    <p>Save a file here, send it to your other phone or computer, and load it there. It has your brawlers, rank, drafts, player tag and saved friends.</p>
     <div class="account-actions">
       <button type="button" id="backup-save" class="quiet">Save backup</button>
       <label class="quiet file"><input type="file" id="backup-load" accept=".json,application/json">Load backup</label>
@@ -51,7 +52,7 @@
     <p id="backup-note" class="account-note" role="status"></p>
   </details>
   <form method="dialog">
-    <h3>Brawlers you can play</h3>
+    <h3 id="roster-can">Brawlers you can play</h3>
     <p id="roster-note"></p>
     <div id="roster-list" class="roster"></div>
     <div class="dialog-actions">

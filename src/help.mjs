@@ -9,7 +9,8 @@ export const helpTexts = ({ CLEAR }) => ({
     "Points are roughly win rate, but it's a guide. It can't see skill, and some matchups are estimates.",
     'When few people pick a brawler in a mode, most of them are mains, who win more with it. So its good results there count for less.',
     'If you choose a rank at the top, win rates shift to how brawlers do at that rank.',
-    'The switch at the top decides who picks are for. My account uses only brawlers you can play and how well you play them. In general uses everyone and leaves you out of it.']],
+    'The switch at the top decides who picks are for. My account uses only brawlers you can play and how well you play them. In general uses everyone and leaves you out of it.',
+    "You can also save friends' accounts and get picks for them, in real drafts and in practice. Each one keeps its own brawlers, favourites and rank."]],
   bans: ['How ban ideas work', [
     "Each brawler gets points for being strong on this map and for how often other players ban it. It loses points if it's easy to counter.",
     "So the top ones are strong, and hard to deal with if they get through.",

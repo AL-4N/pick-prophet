@@ -40,24 +40,24 @@ export function explainPick(p, state) {
   parts.push({ name: 'Risk', value: p.parts.risk, lines: p.danger.threats.length
     ? [`They can still pick ${names(p.danger.threats.map((t) => t.slug))} into it.`, 'The more picks they have left, the more this costs.']
     : ['They have no picks left that counter it.'] });
-  if (p.me) parts.push({ name: 'You', value: p.parts.you, lines: p.me.notes?.length ? p.me.notes.map((n) => `${plain(n.text)}.`) : ['About the same as your other brawlers.'] });
+  if (p.me) parts.push({ name: state.who ?? 'You', value: p.parts.you, lines: p.me.notes?.length ? p.me.notes.map((n) => `${plain(n.text)}.`) : [`About the same as ${state.who ? `${state.who}'s` : 'your'} other brawlers.`] });
   return parts;
 }
 
 // The part that separates the best pick from the next one.
-export function explainLead(best, next) {
+export function explainLead(best, next, who = null) {
   if (!next) return null;
   const gap = best.total - next.total, by = (p) => ({ map: p.parts.strength, counters: p.parts.counter, 'team-mates': p.parts.synergy + p.parts.team, risk: p.parts.risk, 'your account': p.parts.you });
   const a = by(best), b = by(next);
   const [name, lead] = Object.keys(a).map((k) => [k, a[k] - b[k]]).sort((x, y) => y[1] - x[1])[0];
-  const why = { map: 'it does better on this map', counters: 'it matches up better with their picks', 'team-mates': 'it fits your team better', risk: "it's harder for them to counter", 'your account': 'you do better with it' }[name];
-  return gap < 0.3 ? `${next.name} is basically tied, so take whichever you play better.` : `${gap.toFixed(1)} ahead of ${next.name}${lead > 0.3 ? `, mostly because ${why}` : ''}.`;
+  const why = { map: 'it does better on this map', counters: 'it matches up better with their picks', 'team-mates': 'it fits your team better', risk: "it's harder for them to counter", 'your account': `${who ? `${who} does` : 'you do'} better with it` }[name];
+  return gap < 0.3 ? `${next.name} is basically tied, so take whichever ${who ? `${who} plays` : 'you play'} better.` : `${gap.toFixed(1)} ahead of ${next.name}${lead > 0.3 ? `, mostly because ${why}` : ''}.`;
 }
 
 // Two brawlers side by side, for "why not the other one?"
-export function explainGap(a, b) {
+export function explainGap(a, b, who = null) {
   const [hi, lo] = a.total >= b.total ? [a, b] : [b, a];
-  return hi.total - lo.total < 0.3 ? "They're basically tied, so take whichever you play better." : `${hi.name} is ${explainLead(hi, lo)}`;
+  return hi.total - lo.total < 0.3 ? `They're basically tied, so take whichever ${who ? `${who} plays` : 'you play'} better.` : `${hi.name} is ${explainLead(hi, lo, who)}`;
 }
 
 // What was good and bad about a pick, next to the best one you could have made. "later" is who they picked after it.

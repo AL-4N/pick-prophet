@@ -51,6 +51,9 @@ kbd { display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.3
 .lens label:first-of-type span { border-radius: 8px 0 0 8px; box-shadow: inset 2px 2px 0 var(--line), inset 0 -2px 0 var(--line); } .lens label:last-of-type span { border-radius: 0 8px 8px 0; box-shadow: inset -2px 2px 0 var(--line), inset 0 -2px 0 var(--line); }
 .lens input { position: absolute; opacity: 0; pointer-events: none; }
 .lens label input:checked + span { background: var(--gold); color: #10193a; font-weight: 700; box-shadow: inset 0 -4px 0 var(--gold-edge); }
+.lens b { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: inherit; }
+/* With friends saved there are more names than the top row has room for, so they get their own row that scrolls */
+.lens.many { position: relative; order: 9; flex: 1 0 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 3px; margin: -3px; } .lens.many label { flex: none; } .lens.many button { flex: none; margin-left: .6rem; }
 .lens input:focus-visible + span { outline: 3px solid var(--us); outline-offset: 2px; }
 .rank { display: flex; align-items: center; gap: .5rem; color: var(--soft); font-size: .9rem; }
 .rank select { min-height: 44px; padding: 0 .5rem; border: 2px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
@@ -63,7 +66,7 @@ kbd { display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.3
 .maps-tools { display: flex; flex-wrap: wrap; gap: .5rem; } .narrow-only { display: none; }
 #find-map { min-height: 44px; width: 15rem; padding: 0 .9rem; border: 2px solid var(--soft); border-radius: 8px; background: var(--panel); }
 .fresh { margin: -1rem 0 1.5rem; color: var(--soft); }
-.lead { margin: -1rem 0 1.5rem; max-width: 62ch; }
+.lead { margin: -1rem 0 1.5rem; max-width: 62ch; } .lead button { margin-top: .7rem; }
 .mode { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; align-content: start; }
 .mode h3 { grid-column: 1 / -1; display: flex; align-items: center; gap: .55rem; font-size: 1.1rem; font-weight: 700; }
 /* Each mode's colour from the game */
@@ -278,7 +281,7 @@ dialog h2 { font-weight: 900; }
 .tag-row input { flex: 1; min-width: 0; min-height: 48px; padding: 0 .9rem; font-size: 1.15rem; text-transform: uppercase; border: 2px solid var(--soft); border-radius: 6px; background: var(--page); }
 .account-note { min-height: 1.6rem; padding-top: .3rem; font-weight: 500; }
 .account-name { display: flex; align-items: baseline; gap: .6rem; font-size: 1.3rem; }
-.account-actions { display: flex; gap: .5rem; margin-top: .9rem; }
+.account-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .9rem; }
 .lately { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; } .lately li { display: grid; grid-template-columns: 40px auto; gap: 0 .6rem; align-items: center; line-height: 1.2; } .lately .face { grid-row: 1 / 3; }
 .roster small { display: block; color: var(--soft); font-size: .8rem; line-height: 1.2; }
 #roster-open { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

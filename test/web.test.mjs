@@ -6,6 +6,7 @@ import { freshness } from '../src/help.mjs';
 import { toHash, fromHash, toText } from '../web/share.mjs';
 import { cleanAccount, cleanBattles } from '../src/account.mjs';
 import { pack, unpack, join, cleanNotes, NOTE } from '../web/backup.mjs';
+import { cleanPerson, cleanFriends, nameOf, MAX_FRIENDS } from '../web/people.mjs';
 import { nextJob, forFeed, readFeed, alreadySent } from '../web/feed.mjs';
 import { breakdown, form, upsert, setResult, record, clean, KEEP } from '../web/history.mjs';
 
@@ -44,13 +45,24 @@ test('history keeps one entry per draft and counts results', () => {
   assert.deepEqual(clean([null, 7, { id: 'z' }, e('q', 2), { ...e('ok', 2), result: 'won' }], known).map((x) => x.id), ['ok']);
   assert.deepEqual(clean('junk', known), []);
 });
+const friend = (tag, o = {}) => ({ account: { name: 'Kai', tag, trophies: 1, at: 1, brawlers: { bo: { power: 11, best: 900 } }, before: [] }, battles: [], owned: ['bo'], favs: ['bo'], rank: '', ...o });
+test('each saved account keeps its own things, and nobody is saved twice', () => {
+  const k = { ...known, ranks: Object.keys(stats.ranks) }, check = { cleanAccount, cleanBattles };
+  const list = [friend('2PP', { rank: k.ranks[0] }), friend('8QQ', { owned: ['bea', 'nobody'], favs: [] })];
+  assert.deepEqual(cleanFriends(JSON.parse(JSON.stringify(list)), k, check).map((f) => [f.account.tag, f.owned, f.favs, f.rank]), [['2PP', ['bo'], ['bo'], k.ranks[0]], ['8QQ', ['bea'], [], '']]);
+  assert.deepEqual(cleanFriends([...list, friend('2PP')], k, check, '8QQ').map((f) => f.account.tag), ['2PP'], 'your own account is not also a friend');
+  assert.equal(cleanFriends(Array.from({ length: 30 }, (_, i) => friend(`2P${'0289PYLQGR'[i % 10]}${'0289PYLQGR'[Math.floor(i / 10)]}`)), k, check).length, MAX_FRIENDS);
+  for (const bad of [null, 'x', {}, [null, 5, {}, { account: { tag: '<b>' } }, { owned: ['bo'] }]]) assert.deepEqual(cleanFriends(bad, k, check), []);
+  assert.deepEqual(cleanPerson({ owned: 'bo', rank: 'x', battles: [1] }, k, check), { account: null, battles: [], owned: ['bo'], favs: [], rank: '' });
+  assert.deepEqual([nameOf({ name: ' ', tag: '2PP' }), nameOf({ name: 'Kai', tag: '2PP' })], ['#2PP', 'Kai']);
+});
 test('a backup comes back the same, and junk files are refused', () => {
   const k = { ...known, ranks: Object.keys(stats.ranks) }, check = { cleanAccount, cleanBattles };
   const e = (id, result, at = 1) => ({ id, at, map: 'safe-zone', side: 'first', allies: ['bo', 'emz', 'nori'], enemies: ['colt', 'ash', 'bea'], edge: 2, result });
-  const d = { rank: k.ranks[0], owned: ['bo', 'bea'], history: [e('a', 'won')], account: null, battles: [], view: 'all', favs: ['bo'], notes: { hideout: 'ban Bea' }, since: 5 };
+  const d = { rank: k.ranks[0], owned: ['bo', 'bea'], history: [e('a', 'won')], account: null, battles: [], view: 'all', favs: ['bo'], friends: [friend('2PP')], notes: { hideout: 'ban Bea' }, since: 5 };
   assert.deepEqual(unpack(pack(d), k, check), d);
   for (const bad of ['', '{', 'null', '[]', '{"app":"other","version":1}', '{"app":"pick-prophet","version":9}']) assert.equal(unpack(bad, k, check), null, bad);
-  assert.deepEqual(unpack(pack({ rank: 'x', owned: 'bo', history: [{ id: 1 }], account: { tag: '<b>' }, battles: [1], since: 'z' }), k, check), { rank: '', owned: [], history: [], account: null, battles: [], view: 'me', favs: null, notes: {}, since: 0 });
+  assert.deepEqual(unpack(pack({ rank: 'x', owned: 'bo', history: [{ id: 1 }], account: { tag: '<b>' }, battles: [1], since: 'z' }), k, check), { rank: '', owned: [], history: [], account: null, battles: [], view: 'me', favs: null, friends: [], notes: {}, since: 0 });
   assert.deepEqual(join([e('a', null), e('b', 'lost', 3)], [e('a', 'won'), e('b', null, 3), e('c', null, 2)]).map((x) => [x.id, x.result]), [['b', 'lost'], ['c', null], ['a', 'won']]);
 });
 test('notes are kept per map, and anything else is dropped', () => {

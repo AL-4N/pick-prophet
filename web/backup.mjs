@@ -1,5 +1,6 @@
 // One file with everything this browser remembers, so it can move to another phone or computer.
 import { clean } from './history.mjs';
+import { cleanFriends } from './people.mjs';
 
 // Your own notes, one per map. Empty ones are dropped.
 export const NOTE = 300;
@@ -19,6 +20,7 @@ export function unpack(text, known, { cleanAccount, cleanBattles }) {
     history: clean(d.history, known), account, battles: account ? cleanBattles(d.battles) : [],
     view: d.view === 'all' ? 'all' : 'me', // picks for your account, or in general
     favs: Array.isArray(d.favs) ? d.favs.filter((b) => known.brawlers.includes(b)) : null, // null: saved before favourites existed
+    friends: cleanFriends(d.friends, known, { cleanAccount, cleanBattles }, account?.tag),
     notes: cleanNotes(d.notes, known.maps),
     since: Number.isFinite(d.since) ? d.since : 0,
   };

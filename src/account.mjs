@@ -54,7 +54,9 @@ export function tally(battles) {
 }
 
 // Points for how well YOU play each brawler. These weights are a judgment call, kept small so a bad matchup still wins.
-export function comfort(account, battles) {
+// "who" is the name to use in the reasons when it's a friend's account.
+export function comfort(account, battles, who = null) {
+  const whose = who ? `${who}'s` : 'your';
   const slugs = Object.keys(account.brawlers);
   if (!slugs.length) return {};
   const ladder = slugs.map((b) => account.brawlers[b].best).sort((a, b) => a - b);
@@ -67,17 +69,17 @@ export function comfort(account, battles) {
     const b = account.brawlers[slug], g = games[slug], notes = [];
     const place = below(b.best);
     let value = -2 + 3.2 * place;
-    if (place >= 0.85) notes.push([1.6, `One of your best brawlers (${b.best.toLocaleString('en-US')} trophies)`]);
-    else if (place <= 0.25) notes.push([2, `Warning: you've barely played it (${b.best.toLocaleString('en-US')} trophies)`]);
-    else if (place <= 0.45) notes.push([0.9, `Not one of your main brawlers (${b.best.toLocaleString('en-US')} trophies)`]);
+    if (place >= 0.85) notes.push([1.6, `One of ${whose} best brawlers (${b.best.toLocaleString('en-US')} trophies)`]);
+    else if (place <= 0.25) notes.push([2, `Warning: ${who ? `barely played by ${who}` : "you've barely played it"} (${b.best.toLocaleString('en-US')} trophies)`]);
+    else if (place <= 0.45) notes.push([0.9, `Not one of ${whose} main brawlers (${b.best.toLocaleString('en-US')} trophies)`]);
     if (g) {
       // 100 games' worth of "you're about average with it" keeps a lucky streak from deciding the draft.
       const lift = clamp(100 * ((g.won + 100 * usual) / (g.played + 100) - usual), -4, 4);
       value += lift;
-      if (g.played >= 4) notes.push([1.2 + Math.abs(lift), `${lift < -0.8 ? 'Warning: you' : 'You'}'ve won ${g.won} of your last ${g.played} games with it`]);
+      if (g.played >= 4) notes.push([1.2 + Math.abs(lift), who ? `${lift < -0.8 ? 'Warning: won' : 'Won'} ${g.won} of the last ${g.played} games ${who} played with it` : `${lift < -0.8 ? 'Warning: you' : 'You'}'ve won ${g.won} of your last ${g.played} games with it`]);
     }
     const lacks = [b.gadgets === 0 && 'gadget', b.sp === 0 && 'Star Power', b.gears !== null && b.gears < 2 && 'second gear'].filter(Boolean);
-    if (lacks.length) { value -= 0.7 * lacks.length; notes.push([1 + 0.7 * lacks.length, `Warning: yours has no ${lacks.join(' or ')}`]); }
+    if (lacks.length) { value -= 0.7 * lacks.length; notes.push([1 + 0.7 * lacks.length, `Warning: ${who ? `${who}'s` : 'yours'} has no ${lacks.join(' or ')}`]); }
     out[slug] = { value: clamp(value, -5, 4), notes: notes.map(([weight, text]) => ({ weight, text })), practised: place >= 0.7 || (g?.played ?? 0) >= 15 };
   }
   return out;

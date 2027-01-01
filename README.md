@@ -28,7 +28,9 @@ Connect a player tag and it gets personal: it only suggests brawlers you have at
 
 **Everyone's drafts**, on the map screen, shows the latest finished drafts from everybody who uses the site. Each one has the map, bans, picks, rank and result, and never a name or player tag. Untick **Show mine here** to take yours down and keep new ones to yourself. Practice drafts are never shared.
 
-There are no passwords and nothing to install. Your player tag, account, notes and brawler list stay in your own browser. A shared link holds only the map, bans and picks. To move to another phone or computer, save a backup file under My account and load it there.
+**Friends' accounts:** open your account at the top, choose **Add a friend**, and enter their player tag. Their name then shows next to yours, and one tap gives picks for their brawlers, in real drafts and in practice. Each account keeps its own brawler list, favourites and rank. A draft made for a friend stays out of your history and everyone's drafts unless you mark a result.
+
+There are no passwords and nothing to install. Player tags, accounts, notes and brawler lists stay in your own browser. A shared link holds only the map, bans and picks. To move to another phone or computer, save a backup file under My account and load it there.
 
 ## Put it online with Cloudflare
 

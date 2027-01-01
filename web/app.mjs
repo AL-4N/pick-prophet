@@ -5,6 +5,7 @@ import { realMatchup } from './src/matchups.mjs';
 import { explainPick, explainLead, explainGap, explainBan, explainChoice, theirReasons } from './src/explain.mjs';
 import { helpTexts, freshness } from './src/help.mjs';
 import { pack, unpack, join, cleanNotes, NOTE } from './backup.mjs';
+import { cleanPerson, cleanFriends, nameOf, MAX_FRIENDS } from './people.mjs';
 import { findBrawler, findMap, findSeveral } from './src/names.mjs';
 import { h, button, pts, bar, face, mapPicture, store } from './ui.mjs';
 import { toHash, fromHash, toText } from './share.mjs';
@@ -44,15 +45,29 @@ function restore(d) {
 let draft = fresh();
 try { draft = restore(store.get('draft', null)) ?? draft; } catch { /* unreadable: start clean */ }
 let past = [], future = [];
-let rank = store.get('rank', '');
-if (!Object.hasOwn(stats.ranks, rank)) rank = '';
-let owned = new Set([store.get('owned', [])].flat().filter((b) => brawlers.includes(b)));
-let favs = new Set([store.get('favs', [])].flat().filter((b) => brawlers.includes(b)));
+// Who picks can be for: you, and friends whose accounts you saved. "using" is the friend's tag, or null for you.
+const CHECKS = { cleanAccount, cleanBattles };
+const PARTS = ['account', 'battles', 'owned', 'favs', 'rank'];
+let self = cleanPerson(Object.fromEntries(PARTS.map((k) => [k, store.get(k, null)])), known, CHECKS);
+let friends = cleanFriends(store.get('friends', []), known, CHECKS, self.account?.tag);
+let using = friends.some((f) => f.account.tag === store.get('using', null)) ? store.get('using', null) : null;
+let account, battles, owned, favs, rank, me; // of whoever picks are for now
+function load(p) {
+  ({ account, battles, rank } = p); owned = new Set(p.owned); favs = new Set(p.favs);
+  me = account ? comfort(account, battles, friendName()) : null;
+}
+// Remembers changes to whoever picks are for now.
+function savePerson() {
+  const now = { account, battles, owned: [...owned], favs: [...favs], rank };
+  if (using) { friends = friends.map((f) => (f.account.tag === using ? now : f)); store.set('friends', friends); return; }
+  self = now;
+  for (const k of PARTS) store.set(k, now[k]);
+}
+const friendName = () => (using ? nameOf(friends.find((f) => f.account.tag === using).account) : null);
+const whose = (word = 'your') => (using ? `${friendName()}'s` : word);
+load(friends.find((f) => f.account.tag === using) ?? self);
 let history = clean(store.get('history', []), known);
-let account = cleanAccount(store.get('account', null));
-let battles = account ? cleanBattles(store.get('battles', [])) : [];
-let me = account ? comfort(account, battles) : null;
-let view = store.get('view', 'me') === 'all' ? 'all' : 'me'; // picks for your account, or in general
+let view = store.get('view', 'me') === 'all' ? 'all' : 'me'; // picks for that account, or in general
 let sortBest = store.get('sort', 'name') === 'best';
 let wantsMine = false; // chose "My account" before there was one
 let notes = cleanNotes(store.get('notes', {}), known.maps);
@@ -71,7 +86,8 @@ let showMore = false;
 
 const hasMine = () => owned.size > 0 || !!me;
 const isMine = () => view === 'me' && hasMine();
-const engineState = (mine = isMine()) => ({ ...draft, rank: rank || null, skip: null, ...personal(mine, owned, me) });
+const forFriend = () => using !== null && isMine(); // trying out a friend's account
+const engineState = (mine = isMine()) => ({ ...draft, rank: rank || null, skip: null, who: friendName(), ...personal(mine, owned, me) });
 // Who bans should protect: your favourites, or your top brawlers if you haven't chosen any.
 const protect = () => (hasMine() && !isMine() ? new Set() : favs.size ? favs : new Set(isMine() && account ? mains(account) : []));
 function put(next) {
@@ -96,13 +112,34 @@ function redo() {
   past.push(draft); put(next);
 }
 function setView(next) {
-  if (next === 'me' && !hasMine()) { wantsMine = true; drawLens(); openRoster("Connect your account, or tick the brawlers you can play, and picks will be made for you."); return; }
+  if (next === 'me' && !hasMine()) { wantsMine = true; render(); openRoster("Connect your account, or tick the brawlers you can play, and picks will be made for you."); return; }
   view = next; store.set('view', view); showMore = false; render();
-  toast(view === 'me' ? (me ? 'Picks now use your brawlers and how well you play them' : 'Picks now use only your brawlers') : 'Picks now use every brawler, the same for everyone');
+  toast(view === 'me' ? (using ? `Picks are now for ${friendName()}` : me ? 'Picks now use your brawlers and how well you play them' : 'Picks now use only your brawlers') : 'Picks now use every brawler, the same for everyone');
+}
+// Makes picks for someone else: a friend's tag, or null for you.
+function switchTo(tag) {
+  if (tag !== using) {
+    savePerson(); ticket++; // a lookup still on its way was for the other account
+    using = tag; store.set('using', using);
+    load(friends.find((f) => f.account.tag === using) ?? self);
+    $('rank').value = rank; ownLabel();
+  }
+  setView('me');
+  if (account && Date.now() - account.at > 10 * 60e3) sync();
 }
 function drawLens() {
-  $('lens-me').textContent = account || !owned.size ? 'My account' : 'My brawlers';
-  for (const i of $('lens').querySelectorAll('input')) i.checked = i.value === (isMine() ? 'me' : 'all');
+  const lens = $('lens'), names = JSON.stringify(friends.map((f) => [f.account.tag, nameOf(f.account)]));
+  if (lens.dataset.names !== names) { // only when the list changes, so the keyboard keeps its place
+    lens.dataset.names = names;
+    for (const l of lens.querySelectorAll('.friend')) l.remove();
+    [...lens.querySelectorAll('label')].at(-1).after(...friends.map((f) => h('label', { class: 'friend' }, h('input', { type: 'radio', name: 'lens', value: f.account.tag }), h('span', { title: nameOf(f.account) }, h('b', {}, nameOf(f.account))))));
+    lens.classList.toggle('many', friends.length > 0); $('friend-add').hidden = !friends.length;
+  }
+  $('lens-me').textContent = self.account || !self.owned.length ? 'My account' : 'My brawlers';
+  for (const i of lens.querySelectorAll('input')) i.checked = i.value === (isMine() ? using ?? 'me' : 'all');
+  // With many friends the row scrolls, so keep the chosen one in sight.
+  const on = lens.querySelector(':checked').parentElement, left = on.offsetLeft, right = left + on.offsetWidth;
+  if (left < lens.scrollLeft || right > lens.scrollLeft + lens.clientWidth) lens.scrollLeft = left - 24;
 }
 // The logo opens the map screen. "Back to last draft" there brings your draft back.
 function goHome() {
@@ -113,7 +150,7 @@ const newDraft = (map = null) => change((d) => Object.assign(d, fresh(), { share
 
 // Ranked gives every player one ban. In practice you get one for your pick, or all three if you pick for the whole team, and the bots do the rest.
 const maxBans = (d = draft) => (!d.practice ? MAX_BANS : d.seat === null ? 3 : 1);
-const counts = () => !draft.shared && !draft.practice; // does this draft belong in your history?
+const counts = () => !draft.shared && !draft.practice && (!forFriend() || history.some((x) => x.id === draft.id)); // does this draft belong in your history?
 const botTurn = () => { const t = turn(draft); return draft.practice && draft.phase === 'picks' && !t.done && !(t.mine && mineNow()); };
 function startPractice(map = pool[Math.floor(Math.random() * pool.length)]) {
   const side = Math.random() < 0.5 ? 'first' : 'second';
@@ -160,7 +197,7 @@ function takeMany(slugs) {
   });
   if (draft.phase === 'picks' && turn(draft).done && counts()) saveDraft();
 }
-const entryFor = (d) => ({ id: d.id, at: history.find((x) => x.id === d.id)?.at ?? Date.now(), map: d.map, side: d.side, allies: d.allies, enemies: d.enemies, bans: d.bans, rank, edge: +compare(engineState()).edge.toFixed(1), me: d.allies[seats(d.side).indexOf(d.seat)] });
+const entryFor = (d) => ({ id: d.id, at: history.find((x) => x.id === d.id)?.at ?? Date.now(), map: d.map, side: d.side, allies: d.allies, enemies: d.enemies, bans: d.bans, rank, edge: +compare(engineState()).edge.toFixed(1), me: forFriend() ? history.find((x) => x.id === d.id)?.me : d.allies[seats(d.side).indexOf(d.seat)] });
 function saveHistory(list) { history = list; store.set('history', history); $('history-open').hidden = !history.length; publish(); }
 // A finished draft goes into your history, and the first time also to everyone's drafts unless you turned that off.
 function saveDraft() {
@@ -284,15 +321,15 @@ const partList = (parts) => h('dl', { class: 'explain' }, parts.map((p) => h('di
 function scoreSheet(p, next = null, back = null) {
   const again = () => scoreSheet(p, next, back);
   sheetFrom(back, `Why ${p.name} scores ${pts(p.total)}`,
-    next ? h('p', { class: 'lead-line' }, explainLead(p, next)) : null,
+    next ? h('p', { class: 'lead-line' }, explainLead(p, next, friendName())) : null,
     partList(explainPick(p, engineState())),
     h('div', { class: 'total' }, h('span', {}, 'Total'), h('span', { class: 'score' }, pts(p.total))),
     button('What do these points mean?', () => sheetFrom(again, HELP.score[0], h('div', { class: 'help-text' }, HELP.score[1].map((t) => h('p', {}, t)))), 'quiet more'));
 }
 // ---------- favourites ----------
-const star = (slug) => (favs.has(slug) ? h('span', { class: 'star', role: 'img', 'aria-label': 'favourite', title: 'One of your favourites' }, '★') : null);
+const star = (slug) => (favs.has(slug) ? h('span', { class: 'star', role: 'img', 'aria-label': 'favourite', title: `One of ${whose()} favourites` }, '★') : null);
 function setFavs(next) {
-  favs = next; store.set('favs', [...favs]);
+  favs = next; savePerson();
   if (!$('find')?.value) render(); // never wipe a half-typed name
 }
 function favSheet(back = null) {
@@ -301,9 +338,9 @@ function favSheet(back = null) {
     setFavs(next); t.setAttribute('aria-pressed', String(favs.has(b)));
   }, 'tile', { 'aria-pressed': String(favs.has(b)) }); return t; };
   const top = account ? mains(account) : [];
-  sheetFrom(back, 'Your favourites',
-    h('p', {}, 'Tap the brawlers you like to play. Your picks then show how your best favourite compares, and ban ideas include whoever beats them.'),
-    h('div', { class: 'acts' }, top.length ? button('Use my top 5 by trophies', () => { setFavs(new Set(top)); favSheet(back); }, 'quiet') : null, favs.size ? button('Clear all', () => { setFavs(new Set()); favSheet(back); }, 'quiet') : null),
+  sheetFrom(back, `${whose('Your')} favourites`,
+    h('p', {}, `Tap the brawlers ${using ? `${friendName()} likes` : 'you like'} to play. ${using ? 'Their' : 'Your'} picks then show how ${using ? 'the' : 'your'} best favourite compares, and ban ideas include whoever beats them.`),
+    h('div', { class: 'acts' }, top.length ? button(using ? 'Use their top 5 by trophies' : 'Use my top 5 by trophies', () => { setFavs(new Set(top)); favSheet(back); }, 'quiet') : null, favs.size ? button('Clear all', () => { setFavs(new Set()); favSheet(back); }, 'quiet') : null),
     h('div', { class: 'grid fav-grid' }, Object.keys(stats.overall).sort(byName).map(tile)));
 }
 
@@ -320,7 +357,7 @@ function compareSheet(a, b, back = null) {
   const other = h('select', { id: 'compare-with', on: { change: (e) => compareSheet(a, scorePick(e.target.value, s), back) } }, rankAll(s).map((p) => p.slug).concat(b.slug).filter((x, i, l) => x !== a.slug && l.indexOf(x) === i).sort(byName).map((x) => h('option', { value: x, selected: x === b.slug }, pretty(x))));
   const pick = (p) => button(`Pick ${p.name}`, () => { $('sheet').close(); take(p.slug); }, p.total >= (p === a ? b : a).total ? 'solid' : 'quiet');
   sheetFrom(back, `${a.name} or ${b.name}?`,
-    h('p', { class: 'lead-line' }, explainGap(a, b)),
+    h('p', { class: 'lead-line' }, explainGap(a, b, friendName())),
     versusTable(a, b, s),
     h('div', { class: 'acts' }, pick(a), pick(b)),
     h('p', { class: 'swap-with' }, h('label', { for: 'compare-with' }, `Compare ${a.name} with`), other));
@@ -336,7 +373,7 @@ function mapSheet(map, back = null) {
   sheetFrom(back, pretty(map), h('div', { class: 'mapsheet' }, mapPicture(map),
     h('div', {}, h('p', {}, pretty(info.mode)),
       h('label', { for: 'map-note', class: 'note-label' }, 'Your note for this map'), note,
-      start.length ? [h('h3', {}, 'Your best brawlers here'), h('ul', { class: 'who-list' }, start.map((p) => h('li', {}, button([face(p.slug), h('span', {}, p.name), h('span', { class: `tile-score ${p.total >= 1 ? 'good' : p.total <= -1 ? 'poor' : ''}` }, pts(p.total))], () => brawlerSheet(p.slug, again), 'tile'))))] : null,
+      start.length ? [h('h3', {}, `${whose('Your')} best brawlers here`), h('ul', { class: 'who-list' }, start.map((p) => h('li', {}, button([face(p.slug), h('span', {}, p.name), h('span', { class: `tile-score ${p.total >= 1 ? 'good' : p.total <= -1 ? 'poor' : ''}` }, pts(p.total))], () => brawlerSheet(p.slug, again), 'tile'))))] : null,
       h('h3', {}, `Highest win rates here (${ENOUGH}+ games)`),
       !top.length ? h('p', { class: 'gist' }, stats.maps[map] ? 'Not enough games here yet. Until then, scores use win rates in this mode.' : "This map isn't in Ranked right now.") : null,
       h('ol', { class: 'tops' }, top.map(([b, s]) => h('li', {}, face(b, { size: 36 }), h('span', { class: 'who' }, pretty(b)), h('span', { class: 'score' }, `${s.wr.toFixed(1)}%`), h('span', { class: 'gist' }, `${s.games.toLocaleString('en-US')} games`)))),
@@ -498,7 +535,8 @@ function mapScreen() {
         ? [button('Random map', () => startPractice(), 'solid'), button('Cancel', () => { practising = false; render(); }, 'quiet')]
         : [find, past.length ? button('Back to last draft', undo, 'quiet') : null, button('Practice draft', () => { practising = true; render(); }, 'quiet'), button('Tier list', () => tierSheet('all'), 'quiet narrow-only')])),
     h('p', { class: 'fresh' }, today.won + today.lost ? h('strong', {}, `Today: ${today.won} won, ${today.lost} lost${today.run >= 3 ? `, ${today.run} ${today.last === 'won' ? 'wins' : 'losses'} in a row` : ''}. `) : null, freshness(stats)),
-    practising ? h('p', { class: 'lead' }, 'Draft against bots from a random side and pick.') : null,
+    practising ? h('div', { class: 'lead' }, h('p', {}, forFriend() ? `Draft against bots from a random side and pick, with ${friendName()}'s brawlers.` : 'Draft against bots from a random side and pick.'),
+      friends.length ? null : button("Practice with a friend's account", () => friendSheet(), 'quiet')) : null,
     recent.length ? h('div', { class: 'recent' }, h('h3', {}, 'Played lately'), recent.map((m) => button([mapPicture(m, 'small'), h('span', {}, pretty(m))], () => choose(m), 'quiet'))) : null,
     none, modes,
     practising ? null : feedPreview(),
@@ -598,7 +636,7 @@ function suggestions(ranking) {
   const { picks, pair, ranked, mine } = ranking;
   ideas = picks.map((p) => p.slug);
   if (!picks.length && draft.skip?.length) return h('section', { class: 'suggest' }, h('h2', {}, 'You skipped everyone who was left'), h('div', { class: 'acts' }, button('Show skipped again', unskip, 'solid')));
-  if (!picks.length) return h('section', { class: 'suggest' }, h('h2', {}, 'None of your brawlers are left'), h('p', {}, 'See the best picks in general, or tick more brawlers under your account.'), h('div', { class: 'acts' }, button('See in general', () => setView('all'), 'solid')));
+  if (!picks.length) return h('section', { class: 'suggest' }, h('h2', {}, `None of ${whose()} brawlers are left`), h('p', {}, `See the best picks in general, or tick more brawlers under ${using ? 'their' : 'your'} account.`), h('div', { class: 'acts' }, button('See in general', () => setView('all'), 'solid')));
   const [best, ...rest] = picks;
   const fav = mine && (isMine() || !hasMine()) ? ranked.find((p) => favs.has(p.slug)) : null, apart = fav && !picks.includes(fav) ? fav : null;
   const option = (p) => h('li', {},
@@ -607,11 +645,11 @@ function suggestions(ranking) {
       reasonList(p.reasons), matchupFaces(p.slug), h('div', { class: 'acts' }, button('Explain the score', () => scoreSheet(p), 'quiet'), button(`Compare with ${best.name}`, () => compareSheet(best, p), 'quiet'), button('Not this one', () => skip(p.slug), 'quiet'))),
     button(['Pick', keycap(p.slug)], () => take(p.slug), 'quiet', { 'aria-label': `Pick ${p.name}` }));
   const parts = [['Map', best.parts.strength], ['Counters', best.parts.counter], ['Team-mates', best.parts.synergy + best.parts.team], ['Risk', best.parts.risk]];
-  if (me && mine && isMine()) parts.push(['You', best.parts.you]);
-  const whose = !mine ? 'Best pick for your team-mate' : !hasMine() ? 'Best pick' : isMine() ? 'Best pick for you' : 'Best pick in general';
+  if (me && mine && isMine()) parts.push([friendName() ?? 'You', best.parts.you]);
+  const label = !mine ? 'Best pick for your team-mate' : !hasMine() ? 'Best pick' : isMine() ? `Best pick for ${friendName() ?? 'you'}` : 'Best pick in general';
   return h('section', { class: 'suggest' },
     h('article', { class: 'best' },
-      h('div', { class: 'best-head' }, button(face(best.slug, { size: 120 }), () => brawlerSheet(best.slug), 'portrait', { 'aria-label': `More about ${best.name}` }), h('div', {}, h('h2', {}, best.name, star(best.slug)), h('p', { class: 'whose' }, whose)), h('span', { class: 'score' }, h('span', { class: 'sr' }, 'Score '), pts(best.total))),
+      h('div', { class: 'best-head' }, button(face(best.slug, { size: 120 }), () => brawlerSheet(best.slug), 'portrait', { 'aria-label': `More about ${best.name}` }), h('div', {}, h('h2', {}, best.name, star(best.slug)), h('p', { class: 'whose' }, label)), h('span', { class: 'score' }, h('span', { class: 'sr' }, 'Score '), pts(best.total))),
       reasonList(best.reasons),
       h('div', { class: 'acts' }, button([`Pick ${best.name}`, keycap(best.slug)], () => take(best.slug), 'solid'), button('Explain the score', () => scoreSheet(best, ranked[1]), 'quiet'), button('Not this one', () => skip(best.slug), 'quiet', { title: 'Leave it out of the suggestions for this draft' })),
       matchupFaces(best.slug),
@@ -619,7 +657,7 @@ function suggestions(ranking) {
     draft.skip?.length ? h('p', { class: 'skipped' }, h('span', {}, `Skipping ${draft.skip.map(pretty).join(', ')} in this draft.`), button('Show again', unskip, 'quiet')) : null,
     mine ? otherView(best) : null,
     pair ? h('p', { class: 'pair' }, h('span', {}, 'Best two together', help('pair')), pair.picks.map((b) => face(b, { size: 36 })), h('strong', {}, pairText(pair.picks))) : null,
-    apart ? [h('h3', {}, `Your best favourite, ${place(ranked.indexOf(apart) + 1)} overall`), h('ul', { class: 'others' }, option(apart))] : null,
+    apart ? [h('h3', {}, `${whose('Your')} best favourite, ${place(ranked.indexOf(apart) + 1)} overall`), h('ul', { class: 'others' }, option(apart))] : null,
     rest.length ? h('h3', {}, 'Also good') : null,
     h('ul', { class: 'others' }, rest.map(option)),
     ranked.length > 5 ? button(showMore ? 'Show fewer' : 'Show 10 more', () => { showMore = !showMore; render(); }, 'quiet more') : null);
@@ -634,8 +672,8 @@ function otherView(best) {
   if (!top || top.slug === best.slug) return null;
   const missing = isMine() && owned.size && !owned.has(top.slug);
   return h('p', { class: 'other-view' }, face(top.slug, { size: 36 }),
-    h('span', {}, isMine() ? 'In general it would be ' : 'For your account it would be ', h('strong', {}, top.name), ` (${pts(top.total)})`, missing ? ', who isn\'t in your brawlers' : ''),
-    button(isMine() ? 'See in general' : 'See mine', () => setView(isMine() ? 'all' : 'me'), 'quiet'));
+    h('span', {}, isMine() ? 'In general it would be ' : using ? `For ${friendName()} it would be ` : 'For your account it would be ', h('strong', {}, top.name), ` (${pts(top.total)})`, missing ? `, who isn't in ${whose()} brawlers` : ''),
+    button(isMine() ? 'See in general' : using ? `See ${friendName()}'s` : 'See mine', () => setView(isMine() ? 'all' : 'me'), 'quiet'));
 }
 const keycap = (slug) => { const i = ideas.indexOf(slug); return !touch && i >= 0 && i < KEYS ? h('kbd', { 'aria-hidden': 'true' }, String(i + 1)) : null; };
 const whyTag = () => h('span', { class: 'why-tag' }, 'Why?');
@@ -646,21 +684,21 @@ function guess() {
 }
 function banIdeas() {
   const list = suggestBans(engineState());
-  const shield = protect(), whose = favs.size ? 'favourites' : 'best brawlers';
+  const shield = protect(), kind = `${whose()} ${favs.size ? 'favourites' : 'best brawlers'}`;
   const bad = new Map((shield.size ? guard(engineState(), shield, 8) : []).map((x) => [x.slug, x]));
   const risky = [...bad.values()].filter((x) => !list.some((b) => b.slug === x.slug)).slice(0, 2);
   const full = draft.bans.length >= maxBans();
   ideas = list.map((b) => b.slug);
-  const beaten = hasMine() && !isMine() ? [] : breakdown(history).tough.filter((x) => stats.overall[x.slug] && !draft.bans.includes(x.slug)).slice(0, 2);
+  const beaten = using || (hasMine() && !isMine()) ? [] : breakdown(history).tough.filter((x) => stats.overall[x.slug] && !draft.bans.includes(x.slug)).slice(0, 2);
   return h('section', { class: 'suggest' },
     !draft.bans.length && lastBans.length && !draft.practice ? h('p', { class: 'last-bans' }, button(['Same bans as last time', h('span', { class: 'faces' }, lastBans.map((b) => face(b, { size: 28, label: true })))], () => takeMany(lastBans), 'quiet')) : null,
     titled(h('h2', { class: 'plain' }, 'Worth banning here'), 'bans'),
     h('ul', { class: 'others' }, list.map((b) => h('li', {},
       h('details', {}, h('summary', { class: 'no-score' }, face(b.slug, { size: 52 }), h('span', { class: 'who' }, b.name),
         h('span', { class: 'gist' }, `${b.str.top ? `Wins ${b.str.top.wr.toFixed(1)}% on this map` : 'Strong in this mode'}, banned in ${b.str.ban.toFixed(0)}% of drafts`), whyTag()),
-        partList(explainBan(b, engineState())), bad.has(b.slug) ? h('p', { class: 'also' }, `★ Also beats ${bad.get(b.slug).beats.map((x) => pretty(x.slug)).join(', ')} from your ${whose}.`) : null),
+        partList(explainBan(b, engineState())), bad.has(b.slug) ? h('p', { class: 'also' }, `★ Also beats ${bad.get(b.slug).beats.map((x) => pretty(x.slug)).join(', ')} from ${kind}.`) : null),
       button(['Ban', keycap(b.slug)], () => take(b.slug), 'quiet', { 'aria-label': `Ban ${b.name}`, disabled: full })))),
-    risky.length ? [h('h3', {}, `To protect your ${whose}`), h('ul', { class: 'others' }, risky.map((x) => h('li', {},
+    risky.length ? [h('h3', {}, `To protect ${kind}`), h('ul', { class: 'others' }, risky.map((x) => h('li', {},
       h('details', {}, h('summary', { class: 'no-score' }, face(x.slug, { size: 52 }), h('span', { class: 'who' }, pretty(x.slug)),
         h('span', { class: 'gist' }, `Beats ${x.beats.slice(0, 3).map((b) => pretty(b.slug)).join(', ')}`), whyTag()),
         h('ul', { class: 'why' }, x.beats.map((b) => h('li', {}, `${pretty(b.slug)} loses to it by ${Math.abs(b.d).toFixed(1)} points here.`)))),
@@ -668,7 +706,7 @@ function banIdeas() {
     beaten.length ? [h('h3', {}, 'You often lose to'), h('ul', { class: 'others' }, beaten.map((x) => h('li', {},
       h('div', { class: 'line' }, face(x.slug, { size: 52 }), h('span', { class: 'who' }, pretty(x.slug)), h('span', { class: 'gist' }, `You've lost ${x.played - x.won} of ${x.played} games against it`)),
       button('Ban', () => take(x.slug), 'quiet', { 'aria-label': `Ban ${pretty(x.slug)}`, disabled: full }))))] : null,
-    button(favs.size ? `Your favourites (${favs.size})` : 'Choose favourites', () => favSheet(), 'quiet more'));
+    button(favs.size ? `${whose('Your')} favourites (${favs.size})` : 'Choose favourites', () => favSheet(), 'quiet more'));
 }
 
 // The same engine run from their side of the draft.
@@ -772,8 +810,8 @@ function finish() {
     titled(h('h2', {}, verdict), 'verdict'),
     h('p', {}, `Score ${pts(c.edge)}`),
     draft.practice ? null : h('div', { class: 'outcome' }, h('h3', {}, 'How did the match go?'),
-      h('div', { class: 'outcome-row' }, resultButtons(saved, mark), account && !saved.result ? button('Check my battles', () => sync({ ask: true }), 'quiet') : null),
-      h('p', { class: 'gist' }, saved.auto ? 'Filled in from your battle log.' : account && !saved.result ? 'Or play the match and come back, and this fills in by itself.' : ''),
+      h('div', { class: 'outcome-row' }, resultButtons(saved, mark), account && !using && !saved.result ? button('Check my battles', () => sync({ ask: true }), 'quiet') : null),
+      h('p', { class: 'gist' }, saved.auto ? 'Filled in from your battle log.' : forFriend() && !history.includes(saved) ? `This one is for ${friendName()}, so it isn't in your history. Mark a result to add it.` : account && !using && !saved.result ? 'Or play the match and come back, and this fills in by itself.' : ''),
       draft.shared || !history.includes(saved) ? null : h('p', { class: 'shared-note' }, h('span', {}, saved.pub ? "It's in everyone's drafts, without your name." : 'Only you can see this draft.'), button(saved.pub ? 'Take it down' : 'Show it to everyone', () => shareOne(saved, !saved.pub), 'quiet'))),
     reviewPanel()),
     h('div', { class: 'finish-side' },
@@ -838,21 +876,20 @@ const PROBLEMS = {
 };
 let ticket = 0;
 let lastTry = 0;
+async function lookUp(tag) {
+  try {
+    const res = await fetch(`/api/player/${tag}`), raw = await res.json();
+    if (!res.ok) throw new Error(raw.error);
+    return { raw };
+  } catch (e) { return { problem: PROBLEMS[e.message] ?? "Couldn't reach Brawl Stars. Try again in a moment." }; }
+}
 async function sync({ tag = account?.tag, ask = false } = {}) {
   if (!tag) return 'bad-tag';
   const mine = ++ticket;
   lastTry = Date.now();
-  let raw;
-  try {
-    const res = await fetch(`/api/player/${tag}`);
-    raw = await res.json();
-    if (!res.ok) throw new Error(raw.error);
-  } catch (e) {
-    const text = PROBLEMS[e.message] ?? "Couldn't reach Brawl Stars. Try again in a moment.";
-    if (ask && mine === ticket) toast(text);
-    return text;
-  }
-  if (mine !== ticket) return null; // disconnected or replaced while waiting
+  const { raw, problem } = await lookUp(tag);
+  if (problem) { if (ask && mine === ticket) toast(problem); return problem; }
+  if (mine !== ticket) return null; // disconnected, replaced or switched while waiting
   const old = account?.tag === tag ? account : null;
   if (!old) { view = 'me'; store.set('view', view); }
   const next = { ...readAccount(raw), before: account?.before ?? [...owned] };
@@ -861,8 +898,10 @@ async function sync({ tag = account?.tag, ask = false } = {}) {
   owned = old ? new Set([...owned, ...(owned.size ? playable(next).filter((b) => !had.has(b)) : [])]) : new Set(playable(next));
   if (account && !old) dropImported();
   battles = mergeBattles(old ? battles : [], readBattles(raw));
-  account = next; me = comfort(account, battles);
-  store.set('account', account); store.set('battles', battles); store.set('owned', [...owned]);
+  account = next; savePerson(); me = comfort(account, battles, friendName());
+  const idle = () => { if (!$('find')?.value && !document.querySelector('dialog[open]')) render(); }; // never wipe a half-typed name
+  if (using) { ownLabel(); idle(); return null; } // a friend's matches don't go in your history
+  if (friends.some((f) => f.account.tag === tag)) { friends = friends.filter((f) => f.account.tag !== tag); store.set('friends', friends); } // it's yours now
   const found = notDeleted(matches(battles), gone).filter((m) => m.at > store.get('history-since', 0));
   const { list, filled, added } = applyMatches(history, found, (m) => compare({ ...m, bans: [], rank: rank || null }).edge);
   saveHistory(list.slice(0, KEEP));
@@ -871,7 +910,7 @@ async function sync({ tag = account?.tag, ask = false } = {}) {
   if (!old) toast(`Connected to ${account.name}`);
   else if (filled && now?.auto) toast(now.result === 'won' ? 'You won that one. Saved.' : 'That one was a loss. Saved.');
   else if (ask) toast(added || filled ? 'Updated from your battles' : "That match isn't in your battle log yet");
-  if (!$('find')?.value && !document.querySelector('dialog[open]')) render(); // never wipe a half-typed name
+  idle();
   return null;
 }
 const dropImported = () => saveHistory(history.filter((x) => !x.id.startsWith('log-')));
@@ -879,9 +918,50 @@ function disconnect() {
   ticket++;
   owned = new Set(account.before);
   account = null; battles = []; me = null;
-  for (const k of ['account', 'battles']) store.set(k, null);
-  store.set('owned', [...owned]);
-  dropImported(); ownLabel(); render();
+  savePerson(); dropImported(); ownLabel(); render();
+}
+// Saves a friend's account next to yours. Returns what went wrong, or null.
+async function addFriend(tag, stillHere) {
+  if (tag === self.account?.tag) return "That's your own account, and it's already connected.";
+  if (!friends.some((f) => f.account.tag === tag)) {
+    if (friends.length >= MAX_FRIENDS) return `You can save ${MAX_FRIENDS} friends. Remove one first.`;
+    const { raw, problem } = await lookUp(tag);
+    if (problem) return problem;
+    const found = { ...readAccount(raw), before: [] };
+    friends = cleanFriends([...friends, { account: found, battles: readBattles(raw), owned: playable(found), favs: [], rank }], known, CHECKS, self.account?.tag);
+    store.set('friends', friends);
+    if (!stillHere()) { drawLens(); toast(`Added ${nameOf(found)}`); return null; }
+  }
+  $('sheet').close(); switchTo(tag);
+  return null;
+}
+function removeFriend() {
+  const tag = using, name = friendName();
+  if (!confirm(`Remove ${name}? You can add them again with #${tag}.`)) return;
+  ticket++; using = null; store.set('using', null);
+  friends = friends.filter((f) => f.account.tag !== tag); store.set('friends', friends);
+  load(self); $('rank').value = rank; ownLabel(); roster.close(); render(); toast(`Removed ${name}`);
+}
+// The box for a player tag, for your own account and for a friend's.
+function tagForm(action, note, act) {
+  const input = h('input', { id: 'tag', type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: 20, placeholder: '#', 'aria-describedby': 'tag-help' });
+  const go = h('button', { class: 'solid' }, action);
+  return h('form', { class: 'tag-form', on: { submit: async (e) => {
+    e.preventDefault();
+    const tag = cleanTag(input.value);
+    if (!tag) { note.textContent = PROBLEMS['bad-tag']; input.focus(); return; }
+    go.disabled = true; note.textContent = 'Looking it up';
+    const problem = await act(tag, () => input.isConnected && input.closest('dialog').open);
+    go.disabled = false; note.textContent = problem ?? '';
+  } } }, h('label', { for: 'tag' }, 'Player tag'), h('div', { class: 'tag-row' }, input, go));
+}
+const TAG_HELP = "There's no password, and this site will never ask for one. The tag goes to Supercell through RoyaleAPI's proxy and is saved only in this browser.";
+function friendSheet() {
+  roster.close(); $('account').replaceChildren(); // two boxes for a tag would share one label
+  const note = h('p', { class: 'account-note', role: 'status' });
+  openSheet("Add a friend's account", h('p', {}, 'Get picks for their brawlers and how well they play them, in real drafts and in practice. Their name then shows at the top, next to yours.'),
+    tagForm('Add', note, addFriend), note, h('p', { id: 'tag-help', class: 'gist' }, `It's under their name on their in-game profile. ${TAG_HELP}`));
+  if (!touch) $('tag').focus();
 }
 // Matches only show up after they end, so look when you come back to the page.
 const refreshIfOld = (age) => { if (account && Date.now() - Math.max(account.at, lastTry) > age) sync(); };
@@ -899,7 +979,8 @@ function openShared() {
 
 $('built').textContent = new Date(`${stats.built}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 $('rank').value = rank;
-$('rank').addEventListener('change', (e) => { rank = e.target.value; store.set('rank', rank); render(); });
+$('rank').addEventListener('change', (e) => { rank = e.target.value; savePerson(); render(); });
+$('friend-add').addEventListener('click', friendSheet);
 $('history-open').addEventListener('click', () => { lastGone = null; historyShow = 'all'; historySheet(); });
 let installer = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; $('install').hidden = false; });
@@ -908,8 +989,8 @@ $('install').addEventListener('click', () => installer?.prompt());
 $('tiers-open').addEventListener('click', () => tierSheet());
 $('lens').addEventListener('change', (e) => {
   const keyboard = e.target.matches(':focus-visible');
-  setView(e.target.value);
-  if (keyboard) $('lens').querySelector(':checked').focus();
+  if (e.target.value === 'all') setView('all'); else switchTo(e.target.value === 'me' ? null : e.target.value);
+  if (keyboard && !document.querySelector('dialog[open]')) $('lens').querySelector(':checked').focus();
 });
 $('dock-undo').addEventListener('click', undo);
 $('dock-tiers').addEventListener('click', () => tierSheet());
@@ -920,7 +1001,7 @@ $('dock-find').addEventListener('click', () => { const box = $('find'); if (!box
   theme.value = ['light', 'dark'].includes(saved) ? saved : 'auto'; use(theme.value);
   theme.addEventListener('change', () => { store.set('theme', theme.value); use(theme.value); });
 }
-const SHORTCUTS = [['Any letter', 'Search for a brawler or map'], ['Enter', 'Take the first result'], [',', 'Put it between names to add several at once'], ['1 to 6', 'Take a suggestion'], ['0', 'Switch between your account and in general'], ['Ctrl or Cmd + Z', 'Undo'], ['Ctrl or Cmd + Shift + Z', 'Redo'], ['Esc', 'Close a window, or stop swapping a pick'], ['?', 'Show this list']];
+const SHORTCUTS = [['Any letter', 'Search for a brawler or map'], ['Enter', 'Take the first result'], [',', 'Put it between names to add several at once'], ['1 to 6', 'Take a suggestion'], ['0', 'Switch between the account and in general'], ['Ctrl or Cmd + Z', 'Undo'], ['Ctrl or Cmd + Shift + Z', 'Redo'], ['Esc', 'Close a window, or stop swapping a pick'], ['?', 'Show this list']];
 const shortcuts = () => openSheet('Keyboard shortcuts', h('dl', { class: 'keys' }, SHORTCUTS.map(([k, what]) => h('div', {}, h('dt', {}, h('kbd', {}, k)), h('dd', {}, what)))));
 $('home').addEventListener('click', (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); goHome(); });
 $('keys-open').hidden = touch;
@@ -956,7 +1037,7 @@ const ownLabel = () => { $('roster-open').textContent = account ? account.name |
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(); };
 function rosterList() {
   $('roster-note').textContent = account
-    ? `Ranked needs Power ${RANKED_POWER}, so those are ticked. Also tick this season's free brawlers, and untick any you never want to play.`
+    ? `Ranked needs Power ${RANKED_POWER}, so those are ticked. Also tick this season's free brawlers, and untick any ${using ? 'they never play' : 'you never want to play'}.`
     : 'Tick the ones you can play in Ranked. Suggestions for your pick will only use those. Tick none to see everyone.';
   $('roster-list').replaceChildren(...Object.keys(stats.overall).sort(byName).map((b) => {
     const p = account && (account.brawlers[b]?.power ?? 0);
@@ -965,20 +1046,14 @@ function rosterList() {
 }
 function accountPanel(message = '') {
   const note = h('p', { class: 'account-note', role: 'status' }, message);
+  $('roster-title').textContent = `${whose('Your')} account`;
+  $('roster-can').textContent = `Brawlers ${friendName() ?? 'you'} can play`;
   if (!account) {
-    const input = h('input', { id: 'tag', type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: 20, placeholder: '#', 'aria-describedby': 'tag-help' });
-    const go = h('button', { class: 'solid' }, 'Connect');
-    const form = h('form', { class: 'tag-form', on: { submit: async (e) => {
-      e.preventDefault();
-      const tag = cleanTag(input.value);
-      if (!tag) { note.textContent = PROBLEMS['bad-tag']; input.focus(); return; }
-      go.disabled = true; note.textContent = 'Looking you up';
+    $('account').replaceChildren(tagForm('Connect', note, async (tag) => {
       const problem = await sync({ tag });
-      go.disabled = false;
-      if (problem) { note.textContent = problem; return; }
-      if (account) { accountPanel(playable(account).length ? '' : `You have no Power ${RANKED_POWER} brawlers yet, so suggestions use everyone.`); rosterList(); render(); }
-    } } }, h('label', { for: 'tag' }, 'Player tag'), h('div', { class: 'tag-row' }, input, go));
-    $('account').replaceChildren(form, note, h('p', { id: 'tag-help', class: 'gist' }, "It's under your name on your in-game profile. There's no password, and this site will never ask for one. Your tag goes to Supercell through RoyaleAPI's proxy and is saved only in this browser."));
+      if (!problem && account) { accountPanel(playable(account).length ? '' : `You have no Power ${RANKED_POWER} brawlers yet, so suggestions use everyone.`); rosterList(); render(); }
+      return problem;
+    }), note, h('p', { id: 'tag-help', class: 'gist' }, `It's under your name on your in-game profile. ${TAG_HELP}`), h('div', { class: 'account-actions' }, button("Add a friend's account", friendSheet, 'quiet')));
     return;
   }
   const games = Object.entries(tally(battles)).filter(([, g]) => g.played >= 3).sort((a, b) => b[1].played - a[1].played).slice(0, 5);
@@ -988,24 +1063,26 @@ function accountPanel(message = '') {
     h('p', { class: 'account-name' }, h('strong', {}, account.name), h('span', { class: 'gist' }, `#${account.tag}`)),
     h('p', {}, `${account.trophies.toLocaleString('en-US')} trophies, ${playable(account).length} brawlers at Power ${RANKED_POWER}. Updated ${ago(account.at)}.`),
     games.length ? h('div', {}, h('h3', {}, 'Most played lately'), h('ul', { class: 'lately' }, games.map(([b, g]) => h('li', {}, face(b, { size: 40 }), h('span', {}, pretty(b)), h('span', { class: 'gist' }, `won ${g.won} of ${g.played}`))))) : null,
-    upgrades.length ? h('div', {}, h('h3', {}, 'Worth upgrading next'), h('ul', { class: 'lately' }, upgrades.map((u) => h('li', {}, face(u.slug, { size: 40 }), h('span', {}, pretty(u.slug)), h('span', { class: 'gist' }, `${u.tier} tier, ${u.power ? `Power ${u.power}` : 'not unlocked'}`))))) : null,
-    h('div', { class: 'account-actions' }, update, button('Disconnect', () => { disconnect(); accountPanel(); rosterList(); }, 'quiet')), note].filter(Boolean));
+    upgrades.length ? h('div', {}, h('h3', {}, using ? 'Worth upgrading next for them' : 'Worth upgrading next'), h('ul', { class: 'lately' }, upgrades.map((u) => h('li', {}, face(u.slug, { size: 40 }), h('span', {}, pretty(u.slug)), h('span', { class: 'gist' }, `${u.tier} tier, ${u.power ? `Power ${u.power}` : 'not unlocked'}`))))) : null,
+    h('div', { class: 'account-actions' }, update, using ? button('Remove', removeFriend, 'quiet') : button('Disconnect', () => { disconnect(); accountPanel(); rosterList(); }, 'quiet'), button('Add a friend', friendSheet, 'quiet')), note].filter(Boolean));
 }
 $('backup-save').addEventListener('click', () => {
-  const link = h('a', { href: URL.createObjectURL(new Blob([pack({ rank, view, owned: [...owned], favs: [...favs], history, account, battles, notes, since: store.get('history-since', 0) })], { type: 'application/json' })), download: 'pick-prophet-backup.json' });
+  savePerson();
+  const link = h('a', { href: URL.createObjectURL(new Blob([pack({ ...self, friends, view, history, notes, since: store.get('history-since', 0) })], { type: 'application/json' })), download: 'pick-prophet-backup.json' });
   link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 });
 $('backup-load').addEventListener('change', async (e) => {
   const file = e.target.files[0], note = $('backup-note');
   e.target.value = '';
   if (!file) return;
-  const d = file.size < 3e6 ? unpack(await file.text().catch(() => ''), known, { cleanAccount, cleanBattles }) : null;
+  const d = file.size < 3e6 ? unpack(await file.text().catch(() => ''), known, CHECKS) : null;
   if (!d) { note.textContent = "That isn't a Pick Prophet backup."; return; }
-  if (!confirm("Load this backup? It replaces your brawlers, rank and account here. Your drafts are kept and the backup's are added.")) return;
+  if (!confirm("Load this backup? It replaces your brawlers, rank and account here. Your drafts and friends are kept, and the backup's are added.")) return;
   ticket++; // drop any lookup still on its way
-  rank = d.rank; view = d.view; store.set('view', view); owned = new Set(d.owned); account = d.account; battles = d.battles; me = account ? comfort(account, battles) : null;
-  for (const [k, v] of Object.entries({ rank, owned: d.owned, account, battles, 'history-since': Math.max(d.since, store.get('history-since', 0)) })) store.set(k, v);
-  if (d.favs) { favs = new Set(d.favs); store.set('favs', d.favs); }
+  using = null; store.set('using', null);
+  view = d.view; store.set('view', view); store.set('history-since', Math.max(d.since, store.get('history-since', 0)));
+  load({ ...d, favs: d.favs ?? self.favs }); savePerson();
+  friends = cleanFriends([...d.friends, ...friends], known, CHECKS, account?.tag); store.set('friends', friends);
   notes = { ...notes, ...d.notes }; store.set('notes', notes);
   // The other device already sent its shared drafts, so only changes go out from here.
   const extra = sharing ? d.history : d.history.map(withoutKey);
@@ -1029,7 +1106,7 @@ roster.addEventListener('close', () => {
   wantsMine = false;
   if (roster.returnValue !== 'save') return;
   owned = new Set(boxes().filter((i) => i.checked).map((i) => i.value));
-  store.set('owned', [...owned]); ownLabel();
+  savePerson(); ownLabel();
   if (hasMine() && (asked || !had)) { view = 'me'; store.set('view', view); }
   render();
 });
